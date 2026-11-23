@@ -1,4 +1,5 @@
 import io
+import logging
 import re
 import zipfile
 from xml.etree.ElementTree import ParseError
@@ -9,6 +10,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.models import Batch, ImportRow, Lead, Product, ProductLead, now
+
+logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
@@ -138,6 +141,7 @@ def process_batch(session: Session, batch_id: str):
     sheets = workbook_sheets(batch.content)
     mapping = batch.mapping or {}
     legacy_mapping = bool(mapping) and all(key in FIELDS for key in mapping)
+    new_lead_ids: list[str] = []
     if legacy_mapping:
         active_name = workbook_active_sheet_name(batch.content)
         if active_name not in sheets or not sheets[active_name]["headers"]:
@@ -220,6 +224,7 @@ def process_batch(session: Session, batch_id: str):
                 )
                 session.add(lead)
                 session.flush()
+                new_lead_ids.append(lead.id)
                 if product is not None:
                     session.add(ProductLead(
                         product_id=product.id, lead_id=lead.id, stage="prospect",
@@ -230,3 +235,9 @@ def process_batch(session: Session, batch_id: str):
                                       original=original, status="imported", lead_id=lead.id))
     batch.status = "completed"
     batch.error = None
+    for new_id_item in new_lead_ids:
+        try:
+            from app.tasks import discover_company_domain_task
+            discover_company_domain_task.delay(new_id_item, auto_research=True)
+        except Exception as exc:
+            logger.warning("Could not dispatch domain discovery task for lead %s: %s", new_id_item, exc)

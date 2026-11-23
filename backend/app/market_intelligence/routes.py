@@ -324,6 +324,11 @@ def approve_discovered_company(company_id: str, session: Session = Depends(get_d
         session.add(lead)
         session.flush()
         company.gtm_lead_id = lead.id
+        try:
+            from app.tasks import discover_company_domain_task
+            discover_company_domain_task.delay(lead.id, auto_research=True)
+        except Exception:
+            pass
 
     company.approval_status = "approved"
     company.is_new = False

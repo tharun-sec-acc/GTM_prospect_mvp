@@ -15,7 +15,7 @@ from app import apollo
 from app.database import get_db
 from app.imports import MAX_FILE_BYTES, validate_mapping, workbook_active_sheet_name, workbook_sheets
 from app.models import (
-    ApolloSearchResult, Batch, Campaign, Contact, EmailAttachment, EmailEvent, EmailMessage, EmailReply,
+    ApolloSearchResult, Batch, Campaign, CompanyDomain, Contact, EmailAttachment, EmailEvent, EmailMessage, EmailReply,
     Enrollment, ImportRow, Lead, Product, ProductLead, SalesTask, now,
 )
 from app.followup_api import router as followup_router
@@ -75,6 +75,22 @@ class MappingRequest(BaseModel):
 
 class DomainRequest(BaseModel):
     domain: str
+
+
+class DomainCreateRequest(BaseModel):
+    domain: str = Field(min_length=1, max_length=253)
+    relationship_type: str = "primary_corporate"
+    associated_brand_or_unit: str | None = None
+    is_primary: bool = False
+    auto_research: bool = True
+
+
+class DomainUpdateRequest(BaseModel):
+    relationship_type: str | None = None
+    associated_brand_or_unit: str | None = None
+    verification_status: str | None = None
+    is_primary: bool | None = None
+    is_excluded: bool | None = None
 
 
 class EnrichRequest(BaseModel):
@@ -169,6 +185,14 @@ def lead_response(lead: Lead):
         "industry": lead.industry, "designation": lead.designation, "location": lead.location,
         "email": lead.email, "revenue": lead.revenue, "phone": lead.phone,
         "remarks": lead.remarks, "key_person_info": lead.key_person_info, "extra": lead.extra,
+        "domain_discovery_status": lead.domain_discovery_status or ("verified" if lead.domain else "not_started"),
+        "domain_confidence_score": lead.domain_confidence_score,
+        "domain_source": lead.domain_source,
+        "domain_discovered_at": lead.domain_discovered_at.isoformat() if lead.domain_discovered_at else None,
+        "research_status": lead.research_status or "unresearched",
+        "research_job_id": lead.research_job_id,
+        "last_researched_at": lead.last_researched_at.isoformat() if lead.last_researched_at else None,
+        "research_error": lead.research_error,
     }
 
 
@@ -309,6 +333,15 @@ def utc_timestamp(value: datetime) -> datetime:
 def lead_profile(lead_id: str, limit: int = Query(default=200, ge=1, le=500),
                  session: Session = Depends(get_db)):
     lead = require_lead(session, lead_id)
+    # Automatic company domain discovery trigger on initial lead profile opening
+    if (not lead.domain_discovery_status or lead.domain_discovery_status == "not_started") and not lead.domain:
+        lead.domain_discovery_status = "discovering"
+        session.commit()
+        try:
+            from app.tasks import discover_company_domain_task
+            discover_company_domain_task.delay(lead.id, auto_research=True)
+        except Exception:
+            pass
     contacts = session.scalars(select(Contact).where(
         Contact.lead_id == lead_id
     ).order_by(Contact.is_active.desc(), Contact.name).limit(limit)).all()
@@ -445,9 +478,28 @@ def lead_profile(lead_id: str, limit: int = Query(default=200, ge=1, le=500),
                 "profile_slug": b.profile.public_slug if b.profile else None,
             },
         )
+    company_domains = session.scalars(select(CompanyDomain).where(
+        CompanyDomain.lead_id == lead.id
+    ).order_by(CompanyDomain.is_primary.desc(), CompanyDomain.confidence_score.desc())).all()
     timeline.sort(key=lambda item: utc_timestamp(item["occurred_at"]), reverse=True)
     return {
         "lead": lead_response(lead),
+        "domains": [{
+            "id": d.id,
+            "domain": d.domain,
+            "normalized_domain": d.normalized_domain,
+            "relationship_type": d.relationship_type,
+            "associated_brand_or_unit": d.associated_brand_or_unit,
+            "verification_status": d.verification_status,
+            "confidence_score": d.confidence_score,
+            "discovery_source": d.discovery_source,
+            "supporting_evidence": d.supporting_evidence,
+            "research_status": d.research_status,
+            "last_researched_at": d.last_researched_at.isoformat() if d.last_researched_at else None,
+            "research_job_id": d.research_job_id,
+            "is_primary": d.is_primary,
+            "is_excluded": d.is_excluded,
+        } for d in company_domains],
         "overview": {
             "contact_count": contact_count,
             "email_count": len(messages),
@@ -498,9 +550,244 @@ def set_domain(lead_id: str, request: DomainRequest, session: Session = Depends(
         r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain
     )):
         raise HTTPException(400, "Enter a company domain or an http(s) website URL.")
+
     lead.domain = domain
+    lead.domain_discovery_status = "verified"
+    lead.domain_confidence_score = 1.0
+    lead.domain_source = "manual_override"
+    lead.domain_discovered_at = now()
+
+    # Mark other domains non-primary
+    session.query(CompanyDomain).filter(CompanyDomain.lead_id == lead.id).update({"is_primary": False})
+    existing = session.scalar(select(CompanyDomain).where(
+        CompanyDomain.lead_id == lead.id,
+        CompanyDomain.normalized_domain == domain,
+    ))
+    if existing:
+        existing.is_primary = True
+        existing.verification_status = "verified"
+        existing.confidence_score = 1.0
+        existing.is_excluded = False
+    else:
+        new_dom = CompanyDomain(
+            lead_id=lead.id,
+            domain=domain,
+            normalized_domain=domain,
+            relationship_type="primary_corporate",
+            associated_brand_or_unit=lead.company_name,
+            verification_status="verified",
+            confidence_score=1.0,
+            discovery_source="manual_override",
+            is_primary=True,
+            is_excluded=False,
+            research_status="unresearched",
+        )
+        session.add(new_dom)
+
     session.commit()
     return lead_response(lead)
+
+
+@app.post("/leads/{lead_id}/domains/discover")
+def trigger_domain_discovery(lead_id: str, force_refresh: bool = Query(default=True),
+                             auto_research: bool = Query(default=True),
+                             session: Session = Depends(get_db)):
+    lead = require_lead(session, lead_id)
+    lead.domain_discovery_status = "discovering"
+    session.commit()
+    from app.tasks import discover_company_domain_task
+    discover_company_domain_task.delay(lead.id, auto_research=auto_research, force_refresh=force_refresh)
+    return {
+        "status": "discovering",
+        "lead_id": lead.id,
+        "company_name": lead.company_name,
+        "message": f"Autonomous domain discovery initiated for {lead.company_name}",
+    }
+
+
+@app.get("/leads/{lead_id}/domains")
+def get_company_domains(lead_id: str, session: Session = Depends(get_db)):
+    lead = require_lead(session, lead_id)
+    domains = session.scalars(select(CompanyDomain).where(
+        CompanyDomain.lead_id == lead.id
+    ).order_by(CompanyDomain.is_primary.desc(), CompanyDomain.confidence_score.desc())).all()
+    return {
+        "lead_id": lead.id,
+        "company_name": lead.company_name,
+        "discovery_status": lead.domain_discovery_status,
+        "confidence_score": lead.domain_confidence_score,
+        "primary_domain": lead.domain,
+        "items": [{
+            "id": d.id,
+            "domain": d.domain,
+            "normalized_domain": d.normalized_domain,
+            "relationship_type": d.relationship_type,
+            "associated_brand_or_unit": d.associated_brand_or_unit,
+            "verification_status": d.verification_status,
+            "confidence_score": d.confidence_score,
+            "discovery_source": d.discovery_source,
+            "supporting_evidence": d.supporting_evidence,
+            "research_status": d.research_status,
+            "last_researched_at": d.last_researched_at.isoformat() if d.last_researched_at else None,
+            "research_job_id": d.research_job_id,
+            "is_primary": d.is_primary,
+            "is_excluded": d.is_excluded,
+        } for d in domains],
+    }
+
+
+@app.post("/leads/{lead_id}/domains", status_code=201)
+def add_company_domain(lead_id: str, data: DomainCreateRequest, session: Session = Depends(get_db)):
+    lead = require_lead(session, lead_id)
+    from app.company_intelligence.sources.website import normalize_domain, SourceError
+    try:
+        norm = normalize_domain(data.domain)
+    except SourceError as exc:
+        raise HTTPException(400, f"Invalid domain: {exc}") from exc
+
+    existing = session.scalar(select(CompanyDomain).where(
+        CompanyDomain.lead_id == lead.id,
+        CompanyDomain.normalized_domain == norm,
+    ))
+
+    is_primary = data.is_primary or (lead.domain is None)
+    if is_primary:
+        session.query(CompanyDomain).filter(CompanyDomain.lead_id == lead.id).update({"is_primary": False})
+        lead.domain = norm
+        lead.domain_discovery_status = "verified"
+        lead.domain_confidence_score = 1.0
+        lead.domain_source = "manual_entry"
+        lead.domain_discovered_at = now()
+
+    if existing:
+        existing.domain = data.domain
+        existing.relationship_type = data.relationship_type
+        existing.associated_brand_or_unit = data.associated_brand_or_unit or existing.associated_brand_or_unit
+        existing.verification_status = "verified"
+        existing.confidence_score = 1.0
+        existing.is_primary = is_primary
+        existing.is_excluded = False
+        target = existing
+    else:
+        target = CompanyDomain(
+            lead_id=lead.id,
+            domain=data.domain,
+            normalized_domain=norm,
+            relationship_type=data.relationship_type,
+            associated_brand_or_unit=data.associated_brand_or_unit or lead.company_name,
+            verification_status="verified",
+            confidence_score=1.0,
+            discovery_source="manual_entry",
+            is_primary=is_primary,
+            is_excluded=False,
+            research_status="unresearched",
+        )
+        session.add(target)
+
+    session.commit()
+
+    if data.auto_research and is_primary:
+        from app.tasks import discover_company_domain_task
+        discover_company_domain_task.delay(lead.id, auto_research=True)
+
+    return {
+        "id": target.id,
+        "domain": target.domain,
+        "normalized_domain": target.normalized_domain,
+        "relationship_type": target.relationship_type,
+        "verification_status": target.verification_status,
+        "confidence_score": target.confidence_score,
+        "is_primary": target.is_primary,
+    }
+
+
+@app.patch("/leads/{lead_id}/domains/{domain_id}")
+def update_company_domain(lead_id: str, domain_id: str, data: DomainUpdateRequest,
+                          session: Session = Depends(get_db)):
+    lead = require_lead(session, lead_id)
+    target = session.get(CompanyDomain, domain_id)
+    if not target or target.lead_id != lead.id:
+        raise HTTPException(404, "Domain record not found.")
+
+    if data.relationship_type is not None:
+        target.relationship_type = data.relationship_type
+    if data.associated_brand_or_unit is not None:
+        target.associated_brand_or_unit = data.associated_brand_or_unit
+    if data.verification_status is not None:
+        target.verification_status = data.verification_status
+    if data.is_excluded is not None:
+        target.is_excluded = data.is_excluded
+    if data.is_primary is not None:
+        if data.is_primary:
+            session.query(CompanyDomain).filter(CompanyDomain.lead_id == lead.id).update({"is_primary": False})
+            target.is_primary = True
+            lead.domain = target.normalized_domain
+            lead.domain_discovery_status = "verified"
+        else:
+            target.is_primary = False
+            if lead.domain == target.normalized_domain:
+                lead.domain = None
+
+    session.commit()
+    return {"status": "updated", "id": target.id, "domain": target.domain}
+
+
+@app.delete("/leads/{lead_id}/domains/{domain_id}", status_code=204)
+def delete_company_domain(lead_id: str, domain_id: str, session: Session = Depends(get_db)):
+    lead = require_lead(session, lead_id)
+    target = session.get(CompanyDomain, domain_id)
+    if not target or target.lead_id != lead.id:
+        raise HTTPException(404, "Domain record not found.")
+
+    if target.is_primary or lead.domain == target.normalized_domain:
+        lead.domain = None
+        lead.domain_discovery_status = "failed"
+
+    session.delete(target)
+    session.commit()
+
+
+@app.post("/leads/{lead_id}/domains/{domain_id}/research")
+def trigger_domain_research(lead_id: str, domain_id: str, force_refresh: bool = Query(default=True),
+                            session: Session = Depends(get_db)):
+    lead = require_lead(session, lead_id)
+    target = session.get(CompanyDomain, domain_id)
+    if not target or target.lead_id != lead.id:
+        raise HTTPException(404, "Domain record not found.")
+
+    from app.company_intelligence.models import CompanyResearchProfile, ResearchJob
+    from app.company_intelligence.orchestrator import _add_agent_runs
+    from app.tasks import run_company_research
+
+    domain = target.normalized_domain
+    name = target.associated_brand_or_unit or lead.company_name
+
+    company = session.scalar(select(CompanyResearchProfile).where(
+        CompanyResearchProfile.domain == domain
+    ))
+    if not company:
+        company = CompanyResearchProfile(
+            company_name=name, domain=domain, lead_id=lead.id,
+            country=lead.location,
+        )
+        session.add(company)
+        session.flush()
+
+    job = ResearchJob(
+        company_id=company.id, lead_id=lead.id,
+        depth="quick", force_refresh=force_refresh,
+        status="queued", stage="queued", progress=0,
+    )
+    session.add(job)
+    session.flush()
+    company.latest_job_id = job.id
+    target.research_status = "queued"
+    target.research_job_id = job.id
+    _add_agent_runs(session, job.id)
+    session.commit()
+
+    run_company_research.delay(job.id)
+    return {"status": "queued", "job_id": job.id, "domain": domain}
 
 
 @app.post("/leads/{lead_id}/apollo/search")

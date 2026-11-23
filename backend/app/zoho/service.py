@@ -1003,6 +1003,11 @@ class ZohoService:
                             )
                             self.session.add(lead)
                             self.session.flush()
+                            try:
+                                from app.tasks import discover_company_domain_task
+                                discover_company_domain_task.delay(lead.id, auto_research=True)
+                            except Exception:
+                                pass
 
                         existing_lead_map = self.session.query(ZohoRecordMapping).filter(
                             ZohoRecordMapping.gtm_entity_type == "lead",
@@ -1094,6 +1099,11 @@ class ZohoService:
                             )
                             self.session.add(lead)
                             self.session.flush()
+                            try:
+                                from app.tasks import discover_company_domain_task
+                                discover_company_domain_task.delay(lead.id, auto_research=True)
+                            except Exception:
+                                pass
 
                             if acc_id:
                                 existing_lead_map = self.session.query(ZohoRecordMapping).filter(

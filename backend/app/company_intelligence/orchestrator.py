@@ -492,6 +492,48 @@ def run_research_job(job_id: str) -> dict:
                         session.add(ResearchJobSource(job_id=job_id, source_id=source.id))
                         session.flush()
             pages_count = len(pages)
+
+            # Multi-domain cross-crawl for verified product/subsidiary domains with failure isolation
+            verified_secondary_domains = []
+            with SessionLocal() as session:
+                job_obj = session.get(ResearchJob, job_id)
+                target_lead_id = job_obj.lead_id if job_obj else None
+                if not target_lead_id:
+                    comp_obj = session.get(CompanyResearchProfile, company_id)
+                    target_lead_id = comp_obj.lead_id if comp_obj else None
+                if target_lead_id:
+                    from app.models import CompanyDomain
+                    related_domains = session.scalars(select(CompanyDomain).where(
+                        CompanyDomain.lead_id == target_lead_id,
+                        CompanyDomain.verification_status == "verified",
+                        CompanyDomain.is_excluded.is_(False),
+                    )).all()
+                    for rd in related_domains:
+                        norm = rd.normalized_domain
+                        if norm and norm != domain and norm not in verified_secondary_domains:
+                            verified_secondary_domains.append(norm)
+
+            for sec_dom in verified_secondary_domains[:3]:
+                if _job_cancelled(job_id):
+                    break
+                try:
+                    sec_pages, sec_notes, sec_bytes = gather_official_pages(
+                        sec_dom, max_pages=min(max_pages, 8), max_depth=1,
+                        max_bytes=min(max_bytes, 1_000_000),
+                        cancelled=lambda: _job_cancelled(job_id),
+                    )
+                    _total_bytes += sec_bytes
+                    limitations.extend(sec_notes)
+                    with SessionLocal.begin() as session:
+                        for page in sec_pages:
+                            source = _source_from_page(session, company_id, sec_dom, page)
+                            if source and session.get(ResearchJobSource, (job_id, source.id)) is None:
+                                session.add(ResearchJobSource(job_id=job_id, source_id=source.id))
+                                session.flush()
+                    pages_count += len(sec_pages)
+                except Exception as sec_exc:
+                    logger.warning("Secondary domain crawl for '%s' notice: %s", sec_dom, sec_exc)
+                    limitations.append(f"Secondary domain '{sec_dom}' crawl notice: {_error_text(str(sec_exc))}")
             if settings.research_discovery_enabled and not _job_cancelled(job_id):
                 try:
                     discovery = run_discovery(
@@ -631,6 +673,23 @@ def run_research_job(job_id: str) -> dict:
             job.error = "; ".join(errors)[:1000]
         if company:
             company.latest_job_id, company.last_researched_at = job.id, now()
+
+        # Update linked lead research status and company domain statuses
+        target_lead_id = job.lead_id or (company.lead_id if company else None)
+        if target_lead_id:
+            lead = session.get(Lead, target_lead_id)
+            if lead:
+                lead.research_status = job.status
+                lead.research_job_id = job.id
+                lead.last_researched_at = now()
+                lead.research_error = job.error
+            from app.models import CompanyDomain
+            doms = session.scalars(select(CompanyDomain).where(CompanyDomain.lead_id == target_lead_id)).all()
+            for cd in doms:
+                if cd.verification_status == "verified" and not cd.is_excluded:
+                    cd.research_status = "researched" if job.status in ("completed", "partial") else "failed"
+                    cd.last_researched_at = now()
+                    cd.research_job_id = job.id
 
         # Phase 8: Sync AI Research & Findings to Zoho CRM Note & Account
         try:

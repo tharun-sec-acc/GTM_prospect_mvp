@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, false
+from sqlalchemy import Index, JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -45,6 +45,41 @@ class Lead(Base):
     key_person_info: Mapped[str | None] = mapped_column(Text)
     extra: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    domain_discovery_status: Mapped[str] = mapped_column(String(32), server_default="not_started", default="not_started")
+    domain_confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    domain_source: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    domain_discovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    research_status: Mapped[str] = mapped_column(String(32), server_default="idle", default="idle")
+    research_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    last_researched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    research_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class CompanyDomain(Base):
+    __tablename__ = "company_domains"
+    __table_args__ = (
+        UniqueConstraint("lead_id", "normalized_domain", name="uq_lead_normalized_domain"),
+        Index("ix_company_domains_lead_rel", "lead_id", "relationship_type"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    company_research_profile_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    domain: Mapped[str] = mapped_column(String(253), nullable=False)
+    normalized_domain: Mapped[str] = mapped_column(String(253), nullable=False, index=True)
+    relationship_type: Mapped[str] = mapped_column(String(50), default="primary_corporate")
+    associated_brand_or_unit: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    verification_status: Mapped[str] = mapped_column(String(32), default="pending_review")
+    confidence_score: Mapped[float] = mapped_column(Float, default=0.0)
+    discovery_source: Mapped[str] = mapped_column(String(80), default="autonomous_discovery")
+    supporting_evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    research_status: Mapped[str] = mapped_column(String(32), default="unresearched")
+    last_researched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    research_job_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_excluded: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
 class ImportRow(Base):

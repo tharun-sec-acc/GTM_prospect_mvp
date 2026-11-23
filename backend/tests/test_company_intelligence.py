@@ -358,10 +358,13 @@ def test_additive_migration_preserves_existing_leads(tmp_path, monkeypatch):
     engine = create_engine(database_url)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     with factory.begin() as session:
-        lead = Lead(company_name="Preserved", company_key="preserved", extra={})
-        session.add(lead)
-        session.flush()
-        lead_id = lead.id
+        from app.models import new_id, now
+        from sqlalchemy import text
+        lead_id = new_id()
+        session.execute(
+            text("INSERT INTO leads (id, company_name, company_key, extra, created_at) VALUES (:id, :name, :key, :extra, :created_at)"),
+            {"id": lead_id, "name": "Preserved", "key": "preserved", "extra": "{}", "created_at": now()},
+        )
     command.upgrade(config, "head")
     command.check(config)
     with factory() as session:

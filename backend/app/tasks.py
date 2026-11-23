@@ -122,6 +122,7 @@ def run_company_research(job_id: str):
 
     from app.company_intelligence.orchestrator import run_research_job
     from app.company_intelligence.models import ResearchAgentRun, ResearchJob
+    from app.models import Lead
 
     try:
         return run_research_job(job_id)
@@ -133,6 +134,11 @@ def run_company_research(job_id: str):
                 job.status, job.stage, job.error, job.finished_at = (
                     "failed", "worker_error", "Research encountered an internal worker error. See worker logs.", now()
                 )
+                if job.lead_id:
+                    lead = session.get(Lead, job.lead_id)
+                    if lead:
+                        lead.research_status = "failed"
+                        lead.research_error = job.error
                 for run in session.scalars(select(ResearchAgentRun).where(
                     ResearchAgentRun.job_id == job_id, ResearchAgentRun.status == "running"
                 )):
@@ -140,6 +146,126 @@ def run_company_research(job_id: str):
                         "failed", "Research encountered an internal worker error.", now()
                     )
         return {"status": "failed"}
+
+
+@celery_app.task(name="app.tasks.discover_company_domain_task")
+def discover_company_domain_task(lead_id: str, auto_research: bool = True, force_refresh: bool = False):
+    from datetime import datetime, timedelta, timezone
+    from app.company_intelligence.models import CompanyResearchProfile, ResearchJob
+    from app.company_intelligence.orchestrator import _add_agent_runs
+    from app.company_intelligence.services.budget import BudgetExceeded, reserve_daily_job
+    from app.company_intelligence.services.domain_discovery import domain_discovery_service
+    from app.models import CompanyDomain, Lead
+
+    logger.info("Executing Celery domain discovery for lead %s (auto_research=%s)", lead_id, auto_research)
+    try:
+        with SessionLocal.begin() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead:
+                logger.error("Lead %s not found for domain discovery", lead_id)
+                return {"status": "lead_not_found"}
+
+            domains = domain_discovery_service.discover_and_verify_domains(
+                session=session, lead=lead, force_refresh=force_refresh
+            )
+
+            verified_primary = next((d for d in domains if d.is_primary and d.verification_status == "verified"), None)
+            if not verified_primary:
+                verified_primary = next((d for d in domains if d.verification_status == "verified"), None)
+
+            if not verified_primary or not auto_research:
+                return {
+                    "status": lead.domain_discovery_status,
+                    "domain": lead.domain,
+                    "confidence": lead.domain_confidence_score,
+                    "domains_count": len(domains),
+                }
+
+            domain = verified_primary.normalized_domain
+            name = lead.company_name
+
+            company = session.scalar(select(CompanyResearchProfile).where(
+                CompanyResearchProfile.domain == domain
+            ))
+            if company is None:
+                company = session.scalar(select(CompanyResearchProfile).where(
+                    CompanyResearchProfile.lead_id == lead.id
+                ))
+            if company is None:
+                company = CompanyResearchProfile(
+                    company_name=name,
+                    domain=domain,
+                    lead_id=lead.id,
+                    country=lead.location,
+                )
+                session.add(company)
+                session.flush()
+            else:
+                if company.lead_id is None:
+                    company.lead_id = lead.id
+                if not company.domain:
+                    company.domain = domain
+
+            # Check if active research job exists
+            active_job = session.scalar(select(ResearchJob).where(
+                ResearchJob.company_id == company.id,
+                ResearchJob.status.in_(("queued", "running")),
+            ).order_by(ResearchJob.created_at.desc()))
+
+            if active_job:
+                lead.research_status = active_job.status
+                lead.research_job_id = active_job.id
+                return {"status": "research_already_active", "job_id": active_job.id}
+
+            # Check if recently researched
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, settings.research_cache_ttl_hours))
+            recent_job = session.scalar(select(ResearchJob).where(
+                ResearchJob.company_id == company.id,
+                ResearchJob.status.in_(("completed", "partial")),
+                ResearchJob.created_at >= cutoff,
+            ).order_by(ResearchJob.created_at.desc()))
+
+            if recent_job and not force_refresh:
+                lead.research_status = recent_job.status
+                lead.research_job_id = recent_job.id
+                lead.last_researched_at = recent_job.finished_at or recent_job.updated_at
+                return {"status": "research_cached", "job_id": recent_job.id}
+
+            try:
+                reserve_daily_job(session)
+            except BudgetExceeded as exc:
+                lead.research_status = "failed"
+                lead.research_error = f"Research budget exceeded: {exc}"
+                return {"status": "budget_exceeded", "error": str(exc)}
+
+            job = ResearchJob(
+                company_id=company.id,
+                lead_id=lead.id,
+                depth="quick",
+                force_refresh=force_refresh,
+                status="queued",
+                stage="queued",
+                progress=0,
+            )
+            session.add(job)
+            session.flush()
+            company.latest_job_id = job.id
+            lead.research_status = "queued"
+            lead.research_job_id = job.id
+
+            _add_agent_runs(session, job.id)
+            session.flush()
+            job_id = job.id
+
+        run_company_research.delay(job_id)
+        return {"status": "research_queued", "job_id": job_id, "domain": domain}
+    except Exception as exc:
+        logger.exception("discover_company_domain_task failed for lead %s", lead_id)
+        with SessionLocal.begin() as session:
+            lead = session.get(Lead, lead_id)
+            if lead and lead.domain_discovery_status == "discovering":
+                lead.domain_discovery_status = "failed"
+        return {"status": "error", "error": str(exc)}
 
 
 @celery_app.task(name="app.tasks.sync_meeting_artifacts_task")
