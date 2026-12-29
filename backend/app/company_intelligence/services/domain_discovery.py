@@ -4,6 +4,7 @@ Discovers, verifies, and classifies official company domains and multi-domain ec
 (corporate, product, subsidiary, brand, regional) without requiring manual user entry.
 """
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -61,6 +62,127 @@ GENERIC_LEGAL_TERMS = re.compile(
     re.IGNORECASE,
 )
 
+# Words that never identify a company on their own and are dropped from slug generation.
+_SLUG_NOISE_WORDS = {
+    "private", "pvt", "limited", "ltd", "llp", "inc", "incorporated", "corp",
+    "corporation", "llc", "co", "company", "the", "and", "of", "for", "&",
+}
+
+# Words that are too generic to stand alone as a domain, but stay inside a multi-word
+# slug: "Tata Motors Extended Care" -> "tatamotors", not just "tata".
+_SLUG_ALONE_NOISE = {
+    "india", "indian", "group", "holdings", "enterprises", "services", "solutions",
+    "industries", "international", "global", "technologies", "systems", "ventures",
+    "capital", "finance", "financial", "logistics", "insurance", "motor", "motors",
+    "auto", "automotive", "care", "extended", "products", "product",
+}
+
+_AUTOMOTIVE_TERMS = re.compile(
+    r"\b(motor|motors|auto|automotive|car|cars|vehicle|vehicles|truck|trucks|bus|"
+    r"mobility|tyre|tires|dealer|dealership|fleet)\b",
+    re.IGNORECASE,
+)
+
+# Bounded probe budget keeps a discovery run fast while covering the realistic guesses.
+_MAX_HEURISTIC_SLUGS = 4
+_MAX_SECOND_HOP_PAGES = 4
+_VERIFY_WORKERS = 6
+
+_PRODUCT_HOST_HINTS = (
+    "insurance", "motor", "lending", "mutualfund", "upi", "finserv", "commercial",
+    "cars", "auto", "ev", "truck", "bus", "vehicle", "product", "shop", "store", "buy",
+)
+_SUBSIDIARY_HOST_HINTS = (
+    "express", "coldchain", "logistics", "supplychain", "finance", "capital",
+    "ventures", "holdings", "group", "steel", "power", "chemicals", "consultancy",
+    "aig", "aia", "digital", "electronics", "communication", "foundation", "motorsb",
+)
+_SUPPORT_HOST_HINTS = ("support", "help", "care", "contact")
+_IR_HOST_HINTS = ("investor", "ir.")
+_REGIONAL_TLDS = (".co.uk", ".in", ".sg", ".ae", ".us", ".com.au")
+
+# Canonical corporate TLDs win ties: a real brand portal is usually .com/.in, not a
+# speculative gTLD guess that happens to answer with a matching page.
+_TLD_PRIORITY = {
+    ".com": 0, ".co.in": 1, ".in": 2, ".org": 3, ".net": 4,
+    ".group": 5, ".global": 5, ".cars": 6, ".auto": 6,
+}
+# Public suffixes trusted for a corporate web presence. Anything else (for example an
+# internal link host such as "edukaan.home.tatamotors") is not a real website.
+_KNOWN_PUBLIC_TLDS = {
+    "com", "org", "net", "info", "biz", "in", "io", "co", "ai", "app", "dev",
+    "uk", "us", "ca", "au", "nz", "ae", "sg", "my", "hk", "cn", "jp", "kr",
+    "de", "fr", "it", "es", "nl", "be", "se", "no", "dk", "fi", "ch", "at",
+    "ie", "pt", "pl", "ru", "br", "mx", "ar", "cl", "za", "ng", "ke", "eg",
+    "sa", "qa", "kw", "om", "bh", "tr", "il", "id", "th", "vn", "ph", "pk",
+    "bd", "lk", "np", "eu", "tv", "me", "cc", "ws", "mobi", "asia", "travel",
+    "global", "group", "cars", "auto", "tech", "digital", "cloud", "online",
+    "site", "store", "shop", "xyz", "media", "news", "finance", "money",
+    "insurance", "care", "health", "energy", "solutions", "services", "ventures",
+    "holdings", "capital", "bank", "exchange", "live", "life", "world", "academy",
+    "education", "foundation", "ltd", "pvt", "solar", "green", "network", "systems",
+    "company", "business", "industries", "tools", "parts", "bike", "bikes", "taxi",
+    "tours", "rentals", "properties", "estate", "build", "construction", "farm",
+    "agro", "food", "cafe", "hotel", "clinic",
+}
+
+# Fetch failures that an http:// retry cannot fix; retrying only doubles the wait.
+_NO_HTTP_RETRY_MARKERS = (
+    "DNS lookup failed",
+    "private, reserved",
+    "anti-bot",
+    "time budget",
+)
+
+_AUTO_DISCOVERY_SOURCES = {
+    "heuristic_slug", "wikidata_p856", "wikipedia_external_links",
+    "corporate_crosslink", "ecosystem_crosslink", "public_news_search",
+    "tavily_search_accelerator", "serper_search_accelerator",
+}
+_PRIMARY_SOURCES = {
+    "imported_data", "contact_email", "heuristic_slug", "wikidata_p856",
+    "wikipedia_external_links", "manual_entry", "manual_override",
+}
+
+
+def _candidate_sort_key(candidate: "DomainCandidate") -> tuple:
+    """Deterministic ranking: confidence first, then canonical domain shape."""
+    domain = candidate.normalized_domain
+    tld_rank = next((rank for tld, rank in _TLD_PRIORITY.items() if domain.endswith(tld)), 8)
+    return (
+        -candidate.confidence_score,
+        0 if candidate.discovery_source in _PRIMARY_SOURCES else 1,
+        0 if candidate.relationship_type == "primary_corporate" else 1,
+        tld_rank,
+        domain.count("."),
+        len(domain),
+        domain,
+    )
+
+
+def _has_public_tld(host: str) -> bool:
+    """True only for hostnames ending in a trusted public suffix."""
+    labels = [part for part in host.split(".") if part]
+    return len(labels) >= 2 and labels[-1].isalpha() and labels[-1] in _KNOWN_PUBLIC_TLDS
+
+
+def _registrable_domain(host: str) -> str:
+    parts = [part for part in host.split(".") if part]
+    return ".".join(parts[-2:]) if len(parts) >= 2 else host
+
+
+def _host_matches_brand(host: str, company_name: str) -> bool:
+    """True when a hostname label is a brand slug for this company (not just a namesake)."""
+    keys = brand_slug_variants(company_name)
+    if not keys:
+        return False
+    for label in (part for part in host.split(".") if part):
+        if label in keys:
+            return True
+        if any(len(key) >= 6 and label.startswith(key) for key in keys):
+            return True
+    return False
+
 
 @dataclass
 class DomainCandidate:
@@ -89,10 +211,48 @@ def extract_core_brand_token(name: str) -> str:
     return tokens[0] if tokens else name.lower().split()[0]
 
 
+def brand_name_tokens(name: str) -> list[str]:
+    """Splits a company name into the words that actually identify its domain."""
+    words = [w for w in re.split(r"[^\w]+", (name or "").lower()) if w]
+    kept = [w for w in words if w not in _SLUG_NOISE_WORDS]
+    return kept or words
+
+
+def brand_slug_variants(name: str) -> list[str]:
+    """Builds ordered domain-slug guesses that keep brand-significant words.
+
+    "Tata Motors Extended Care" -> ["tatamotors", "tata", "tatamotorsextended", ...]
+    "Navi Motor Insurance" -> ["navimotor", "navi", "navimotorinsurance"]
+    """
+    tokens = brand_name_tokens(name)
+    if not tokens:
+        return []
+
+    variants: list[str] = []
+
+    def push(value: str) -> None:
+        slug = re.sub(r"[^a-z0-9]", "", (value or "").lower())
+        if 3 <= len(slug) <= 40 and slug not in variants:
+            variants.append(slug)
+
+    # A two-word brand head is the most likely corporate domain.
+    if len(tokens) > 1:
+        push(tokens[0] + tokens[1])
+    push(tokens[0])
+    # A meaningful second/third word often identifies a division or product line.
+    for token in tokens[1:3]:
+        if token not in _SLUG_ALONE_NOISE:
+            push(tokens[0] + token)
+    if len(tokens) > 2:
+        push("".join(tokens[:3]))
+    push("".join(tokens))
+    return variants
+
+
 class DomainDiscoveryService:
     """Autonomous company domain discovery, multi-domain resolution, and verification engine."""
 
-    def __init__(self, request_timeout: float = 12.0):
+    def __init__(self, request_timeout: float = 8.0):
         self.request_timeout = request_timeout
 
     def _deadline(self) -> float:
@@ -109,7 +269,7 @@ class DomainDiscoveryService:
         1. Gathers candidate domains from knowledge graphs, search heuristics, email, and directory lookups.
         2. Filters out spam, social networks, and aggregators.
         3. Visits candidates to verify ownership using multi-signal heuristics.
-        4. Cross-discovers product, brand, and subsidiary domains from verified sites.
+        4. Cross-discovers product, brand, and subsidiary domains from verified sites (two hops).
         5. Persists all validated domains and updates Lead status.
         """
         lead_id = lead.id
@@ -140,39 +300,81 @@ class DomainDiscoveryService:
 
         # 2. Gather candidates
         candidates = self._generate_candidates(lead)
+        page_cache: dict[str, Optional[Page]] = {}
 
-        # 3. Verify each candidate
-        verified_candidates: list[DomainCandidate] = []
-        for cand in candidates:
-            score, status, evidence = self._verify_candidate(cand, company_name, industry, location)
-            cand.confidence_score = score
-            cand.verification_status = status
-            cand.evidence = evidence
-            if status in ("verified", "pending_review"):
-                verified_candidates.append(cand)
+        # 3. Verify candidates concurrently so slow/dead hosts never serialize the run
+        verified_candidates = self._verify_many(
+            candidates, company_name, industry, location, page_cache
+        )
+        verified_candidates.sort(key=_candidate_sort_key)
 
-        # Sort candidates by confidence descending
-        verified_candidates.sort(key=lambda c: (-c.confidence_score, c.relationship_type != "primary_corporate"))
-
-        # 4. If primary candidate verified, explore multi-domain cross-links
+        # 4. Explore the multi-domain ecosystem from the strongest match
         primary = next((c for c in verified_candidates if c.confidence_score >= 0.70), None)
         if primary:
             primary.relationship_type = "primary_corporate"
-            primary.is_primary = True
-            # Cross-discover subsidiary and product domains from primary site
-            additional = self._discover_cross_domain_links(primary, company_name)
-            for add_cand in additional:
-                if not any(v.normalized_domain == add_cand.normalized_domain for v in verified_candidates):
-                    score, status, evidence = self._verify_candidate(add_cand, company_name, industry, location)
-                    add_cand.confidence_score = score
-                    add_cand.verification_status = status
-                    add_cand.evidence = evidence
-                    if status in ("verified", "pending_review"):
-                        verified_candidates.append(add_cand)
+            seen = {c.normalized_domain for c in verified_candidates}
+            hop_candidates = [
+                c for c in self._discover_cross_domain_links(primary, company_name, page_cache)
+                if c.normalized_domain not in seen
+            ]
+            seen.update(c.normalized_domain for c in hop_candidates)
+            verified_candidates.extend(
+                self._verify_many(hop_candidates, company_name, industry, location, page_cache)
+            )
+
+            # Second hop: brand/product portals link to sibling portals that the corporate
+            # homepage never mentions (tata.cars -> ev.tata.cars, tatamotors.com -> trucks...).
+            # Corporate and brand portals link to the widest ecosystem, so seed with them
+            # first (one page per registrable domain) instead of the highest-scoring leaf.
+            tier = {"primary_corporate": 0, "brand": 1, "product": 2, "subsidiary": 3, "regional": 4}
+            portal_seeds = sorted(
+                (c for c in verified_candidates
+                 if c is not primary
+                 and c.verification_status == "verified"
+                 and c.relationship_type in tier),
+                key=_candidate_sort_key,
+            )
+            seeds: list[DomainCandidate] = []
+            seeded_roots: set[str] = set()
+            for level in range(len(tier)):
+                for cand in portal_seeds:
+                    if len(seeds) >= _MAX_SECOND_HOP_PAGES:
+                        break
+                    if tier.get(cand.relationship_type) != level:
+                        continue
+                    root = _registrable_domain(cand.normalized_domain)
+                    if root in seeded_roots:
+                        continue
+                    seeded_roots.add(root)
+                    seeds.append(cand)
+            second_hop: list[DomainCandidate] = []
+            for seed in seeds:
+                for cand in self._discover_cross_domain_links(
+                    seed, company_name, page_cache, source="ecosystem_crosslink"
+                ):
+                    if cand.normalized_domain not in seen:
+                        seen.add(cand.normalized_domain)
+                        second_hop.append(cand)
+            if second_hop:
+                verified_candidates.extend(
+                    self._verify_many(second_hop, company_name, industry, location, page_cache)
+                )
+            verified_candidates.sort(key=_candidate_sort_key)
 
         # 5. Persist candidates to CompanyDomain table
         persisted_records: list[CompanyDomain] = []
-        best_primary: Optional[DomainCandidate] = None
+        # Older runs could persist internal link hosts (e.g. "edukaan.home.tatamotors");
+        # prune auto-discovered rows that are not real public websites.
+        for stale in session.scalars(
+            select(CompanyDomain).where(CompanyDomain.lead_id == lead_id)
+        ).all():
+            if stale.discovery_source in _AUTO_DISCOVERY_SOURCES and not _has_public_tld(stale.normalized_domain):
+                session.delete(stale)
+        primary_candidates = [c for c in verified_candidates if c.relationship_type == "primary_corporate"]
+        best_primary: Optional[DomainCandidate] = primary_candidates[0] if primary_candidates else None
+
+        # A re-discovery must not leave the previous primary flagged alongside the new one.
+        session.query(CompanyDomain).filter(CompanyDomain.lead_id == lead_id).update({"is_primary": False})
 
         for cand in verified_candidates:
             norm_dom = cand.normalized_domain
@@ -187,9 +389,7 @@ class DomainDiscoveryService:
                 )
             )
 
-            is_prim = bool(cand.relationship_type == "primary_corporate" and (best_primary is None or cand.confidence_score > best_primary.confidence_score))
-            if is_prim:
-                best_primary = cand
+            is_prim = cand is best_primary
 
             if existing:
                 existing.domain = cand.domain
@@ -254,15 +454,15 @@ class DomainDiscoveryService:
         """Generates domain candidates using multi-source strategies."""
         candidates_dict: dict[str, DomainCandidate] = {}
         company_name = lead.company_name.strip()
-        core_token = extract_core_brand_token(company_name)
-        clean_name = clean_company_name(company_name)
 
         def add_candidate(domain_str: str, source: str, rel: str = "primary_corporate", unit: Optional[str] = None):
             try:
                 norm = normalize_domain(domain_str)
             except Exception:
                 return
-            if not norm or any(norm == b or norm.endswith(f".{b}") for b in EXCLUDED_DOMAINS):
+            if not norm or not _has_public_tld(norm):
+                return
+            if any(norm == b or norm.endswith(f".{b}") for b in EXCLUDED_DOMAINS):
                 return
             if norm not in candidates_dict:
                 candidates_dict[norm] = DomainCandidate(
@@ -284,28 +484,22 @@ class DomainDiscoveryService:
             if email_domain not in FREE_EMAIL_DOMAINS:
                 add_candidate(email_domain, "contact_email", "primary_corporate")
 
-        # Strategy 3: Deterministic domain slugs from company name
-        # e.g. "Navi Motor Insurance" -> navi.com, navi.in, navimotorinsurance.com
-        name_slug = re.sub(r"[^a-z0-9]", "", clean_name.lower())
-        full_slug = re.sub(r"[^a-z0-9]", "", company_name.lower())
+        # Strategy 3: Deterministic domain slugs from the full company name.
+        # "Tata Motors Extended Care" -> tatamotors.com, tata.com, tata.cars
+        slugs = brand_slug_variants(company_name)
+        extra_tlds = [".org", ".net", ".group", ".global"]
+        if _AUTOMOTIVE_TERMS.search(company_name) or any(
+            term in (lead.industry or "").lower() for term in ("automotive", "auto", "vehicle")
+        ):
+            # Brand gTLDs such as tata.cars / tata.auto are real corporate portals.
+            extra_tlds.extend([".cars", ".auto"])
 
-        slugs = [core_token]
-        if name_slug and name_slug != core_token:
-            slugs.append(name_slug)
-        if full_slug and full_slug not in slugs:
-            slugs.append(full_slug)
-
-        # For logistics / motor / insurance specific compound slugs
-        if "insurance" in company_name.lower() and f"{core_token}insurance" not in slugs:
-            slugs.append(f"{core_token}insurance")
-        if "logistics" in company_name.lower() and f"{core_token}logistics" not in slugs:
-            slugs.append(f"{core_token}logistics")
-
-        tlds = [".com", ".in", ".org", ".co.in", ".net"]
-        for s in slugs[:4]:
-            if len(s) >= 3:
-                for tld in tlds[:3]:
-                    add_candidate(f"{s}{tld}", "heuristic_slug", "primary_corporate")
+        for slug in slugs[:_MAX_HEURISTIC_SLUGS]:
+            for tld in (".com", ".in", ".co.in"):
+                add_candidate(f"{slug}{tld}", "heuristic_slug", "primary_corporate")
+        for slug in slugs[:2]:
+            for tld in dict.fromkeys(extra_tlds):
+                add_candidate(f"{slug}{tld}", "heuristic_slug", "primary_corporate")
 
         # Strategy 4: Public Wikidata Knowledge Graph (P856 official website)
         try:
@@ -313,11 +507,11 @@ class DomainDiscoveryService:
         except Exception as exc:
             logger.debug("Wikidata candidate lookup notice: %s", exc)
 
-        # Strategy 5: Public Search / News RSS feeds
+        # Strategy 5: Wikipedia article external links (official + brand portals)
         try:
-            self._query_public_feed_candidates(company_name, add_candidate)
+            self._query_wikipedia_candidates(company_name, add_candidate)
         except Exception as exc:
-            logger.debug("Public feed candidate lookup notice: %s", exc)
+            logger.debug("Wikipedia candidate lookup notice: %s", exc)
 
         # Strategy 6: Search Accelerator (if Tavily/Serper enabled)
         try:
@@ -353,17 +547,44 @@ class DomainDiscoveryService:
                     if hostname:
                         add_fn(hostname, "wikidata_p856", "primary_corporate", ent.get("label"))
 
-    def _query_public_feed_candidates(self, company_name: str, add_fn):
-        """Uses Google News RSS search to find official web destination mentions."""
-        clean_name = clean_company_name(company_name)
-        feed_url = f"https://news.google.com/rss/search?q={quote_plus(clean_name + ' official website')}&hl=en-IN&gl=IN&ceid=IN:en"
-        text, _ = fetch_public_text(feed_url, 300_000, deadline=self._deadline())
-        # Scan text for URLs
-        found_urls = re.findall(r"https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
-        for u in found_urls[:10]:
-            host = urlsplit(u).hostname
-            if host:
-                add_fn(host, "public_news_search", "primary_corporate")
+    def _query_wikipedia_candidates(self, company_name: str, add_fn):
+        """Reads a company's Wikipedia article links to find official and ecosystem portals.
+
+        This replaces search-engine scraping with a public, stable API: the article for a
+        real company lists its corporate site and often its brand/product domains too.
+        """
+        clean_name = clean_company_name(company_name) or company_name
+        search_url = (
+            "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=3"
+            f"&srsearch={quote_plus(clean_name)}"
+        )
+        text, _ = fetch_public_text(search_url, 300_000, deadline=self._deadline())
+        titles = [
+            item.get("title") for item in json.loads(text).get("query", {}).get("search", [])
+            if item.get("title")
+        ]
+        if not titles:
+            return
+
+        for title in titles[:2]:
+            parse_url = (
+                "https://en.wikipedia.org/w/api.php?action=parse&format=json&redirects=1"
+                "&prop=externallinks&page=" + quote_plus(title)
+            )
+            try:
+                parse_text, _ = fetch_public_text(parse_url, 1_500_000, deadline=self._deadline())
+                links = json.loads(parse_text).get("parse", {}).get("externallinks") or []
+            except (SourceError, ValueError):
+                continue
+            for link in links:
+                host = (urlsplit(link).hostname or "").lower().rstrip(".")
+                if not host:
+                    continue
+                # Only brand-owned hosts: avoid namesakes such as Tata Steel for a
+                # "Tata Motors Extended Care" lead.
+                if not _host_matches_brand(host, company_name):
+                    continue
+                add_fn(host, "wikipedia_external_links", "primary_corporate", title)
 
     def _query_search_accelerator(self, company_name: str, add_fn):
         """Uses Tavily or Serper if configured in settings."""
@@ -377,7 +598,7 @@ class DomainDiscoveryService:
         if provider == "tavily":
             resp = httpx.post(
                 "https://api.tavily.com/search",
-                json={"query": q, "search_depth": "basic", "max_results": 5, "api_key": api_key},
+                json={"query": q, "search_depth": "basic", "max_results": 8, "api_key": api_key},
                 timeout=10.0,
             )
             if resp.status_code == 200:
@@ -391,7 +612,7 @@ class DomainDiscoveryService:
             resp = httpx.post(
                 "https://google.serper.dev/search",
                 headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
-                json={"q": q, "num": 5},
+                json={"q": q, "num": 8},
                 timeout=10.0,
             )
             if resp.status_code == 200:
@@ -402,12 +623,89 @@ class DomainDiscoveryService:
                         if host:
                             add_fn(host, "serper_search_accelerator", "primary_corporate", item.get("title"))
 
+    def _fetch_cached(
+        self,
+        domain: str,
+        page_cache: Optional[dict[str, Optional[Page]]] = None,
+        max_bytes: int = 400_000,
+        evidence: Optional[dict[str, Any]] = None,
+    ) -> Optional[Page]:
+        """Fetches a homepage once per discovery run so cross-link hops never refetch it."""
+        if page_cache is not None and domain in page_cache:
+            page = page_cache[domain]
+            if page is not None and evidence is not None:
+                evidence["status_code"] = 200
+                evidence["resolved_url"] = page.url
+                evidence["title"] = page.title
+            return page
+
+        page: Optional[Page] = None
+        for proto in ("https", "http"):
+            url = f"{proto}://{domain}/"
+            try:
+                fetched = fetch_public_page(url, max_bytes=max_bytes, deadline=self._deadline())
+                if fetched and fetched.text:
+                    page = fetched
+                    break
+            except SourceError as exc:
+                if evidence is not None:
+                    evidence["fetch_error"] = str(exc)
+                if any(marker in str(exc) for marker in _NO_HTTP_RETRY_MARKERS):
+                    break
+            except Exception as exc:
+                if evidence is not None:
+                    evidence["fetch_error"] = str(exc)
+
+        if page_cache is not None:
+            page_cache[domain] = page
+        if page is not None and evidence is not None:
+            evidence["status_code"] = 200
+            evidence["resolved_url"] = page.url
+            evidence["title"] = page.title
+        return page
+
+    def _verify_many(
+        self,
+        candidates: list[DomainCandidate],
+        company_name: str,
+        industry: str,
+        location: str,
+        page_cache: Optional[dict[str, Optional[Page]]] = None,
+        max_workers: int = _VERIFY_WORKERS,
+    ) -> list[DomainCandidate]:
+        """Verifies candidates in parallel; one bad host must not stall the whole discovery."""
+        if not candidates:
+            return []
+        results: list[DomainCandidate] = []
+        workers = max(1, min(max_workers, len(candidates)))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="domain-verify") as pool:
+            futures = {
+                pool.submit(self._verify_candidate, cand, company_name, industry, location, page_cache): cand
+                for cand in candidates
+            }
+            for future in as_completed(futures):
+                cand = futures[future]
+                try:
+                    score, status, evidence = future.result()
+                except Exception as exc:
+                    logger.debug("Candidate verification failed for %s: %s", cand.normalized_domain, exc)
+                    score, status, evidence = 0.0, "failed", {
+                        "domain": cand.normalized_domain, "error": str(exc)[:200],
+                    }
+                cand.confidence_score = score
+                cand.verification_status = status
+                cand.evidence = evidence
+                if status in ("verified", "pending_review"):
+                    results.append(cand)
+        return results
+
     def _verify_candidate(
         self,
         candidate: DomainCandidate,
         company_name: str,
         industry: str,
         location: str,
+        page_cache: Optional[dict[str, Optional[Page]]] = None,
     ) -> tuple[float, str, dict[str, Any]]:
         """
         Visits the candidate website and evaluates multiple verification signals:
@@ -422,25 +720,17 @@ class DomainDiscoveryService:
 
         # Step 1: Lexical match of domain itself
         norm_dom = candidate.normalized_domain
-        domain_without_tld = norm_dom.split(".")[0]
-        lexical_match = core_token in domain_without_tld or domain_without_tld in core_token
+        domain_labels = [label for label in norm_dom.split(".") if label]
+        domain_without_tld = domain_labels[0] if domain_labels else norm_dom
+        lexical_match = (
+            core_token in domain_without_tld
+            or domain_without_tld in core_token
+            or any(core_token and core_token in label for label in domain_labels[1:-1])
+        )
         evidence["domain_lexical_match"] = lexical_match
 
-        # Step 2: Fetch homepage
-        page: Optional[Page] = None
-        for proto in ("https", "http"):
-            url = f"{proto}://{norm_dom}/"
-            try:
-                page = fetch_public_page(url, max_bytes=350_000, deadline=self._deadline())
-                if page and page.text:
-                    evidence["status_code"] = 200
-                    evidence["resolved_url"] = page.url
-                    evidence["title"] = page.title
-                    break
-            except SourceError as exc:
-                evidence["fetch_error"] = str(exc)
-            except Exception as exc:
-                evidence["fetch_error"] = str(exc)
+        # Step 2: Fetch homepage (shared cache avoids re-fetching for cross-links)
+        page = self._fetch_cached(norm_dom, page_cache, max_bytes=350_000, evidence=evidence)
 
         if not page or not page.text:
             # Domain did not resolve or blocked
@@ -509,26 +799,28 @@ class DomainDiscoveryService:
         self,
         primary_candidate: DomainCandidate,
         company_name: str,
+        page_cache: Optional[dict[str, Optional[Page]]] = None,
+        source: str = "corporate_crosslink",
     ) -> list[DomainCandidate]:
         """
         Discovers related product, subsidiary, regional, and brand domains by examining
-        outgoing links and ecosystem anchors on the verified primary website.
+        outgoing links and ecosystem anchors on a verified company website.
         """
         additional: list[DomainCandidate] = []
         primary_dom = primary_candidate.normalized_domain
         core_token = extract_core_brand_token(company_name).lower()
+        brand_tokens = {core_token} | {key for key in brand_slug_variants(company_name) if len(key) >= 4}
 
-        try:
-            page = fetch_public_page(f"https://{primary_dom}/", max_bytes=500_000, deadline=self._deadline())
-        except Exception:
-            return []
-
+        page = self._fetch_cached(primary_dom, page_cache, max_bytes=600_000)
         if not page or not page.external_links:
             return []
 
-        seen_hosts: set[str] = {primary_dom, f"www.{primary_dom}"}
+        seen_hosts: set[str] = {
+            primary_dom, f"www.{primary_dom}",
+            primary_candidate.domain, f"www.{primary_candidate.domain}",
+        }
 
-        for link in page.external_links[:100]:
+        for link in page.external_links[:200]:
             try:
                 parsed = urlsplit(link)
                 host = (parsed.hostname or "").lower().rstrip(".")
@@ -539,41 +831,46 @@ class DomainDiscoveryService:
             except Exception:
                 continue
 
-            # Exclude social/aggregators
+            # Exclude internal/non-public hosts and social/aggregators
+            if not _has_public_tld(norm):
+                continue
             if any(norm == b or norm.endswith(f".{b}") for b in EXCLUDED_DOMAINS):
                 continue
 
             # Classify relationship
             rel_type = "other"
             brand_unit = company_name
+            compact = norm.replace("-", "")
+            brand_match = any(tok and tok in compact for tok in brand_tokens)
 
-            # Check if domain shares core brand
-            if core_token in norm:
-                if any(k in norm for k in ("insurance", "motor", "lending", "mutualfund", "upi", "finserv", "commercial")):
+            if brand_match:
+                if any(k in norm for k in _PRODUCT_HOST_HINTS):
                     rel_type = "product"
                     brand_unit = f"{company_name} Products"
                 elif any(k in norm for k in ("express", "coldchain", "logistics", "supplychain", "finance")):
                     rel_type = "subsidiary"
                     brand_unit = f"{company_name} Subsidiary"
-                elif any(norm.endswith(t) for t in (".co.uk", ".in", ".sg", ".ae", ".us", ".com.au")) and not norm.endswith(".com"):
+                elif any(norm.endswith(t) for t in _REGIONAL_TLDS) and not norm.endswith(".com"):
                     rel_type = "regional"
                     brand_unit = f"{company_name} Regional"
                 else:
                     rel_type = "brand"
-            elif any(k in norm for k in ("investor", "ir.")):
+            elif any(k in norm for k in _IR_HOST_HINTS):
                 rel_type = "investor_relations"
-            elif any(k in norm for k in ("support", "help", "care")):
+            elif any(k in norm for k in _SUPPORT_HOST_HINTS):
                 rel_type = "support"
-            elif any(k in norm for k in ("foundation", "group", "ventures", "capital", "holdings", "chaitanya", "express", "fin", "credit")):
+            elif any(k in norm for k in _SUBSIDIARY_HOST_HINTS) or any(
+                k in norm for k in ("chaitanya", "express", "fin", "credit")
+            ):
                 rel_type = "subsidiary"
                 brand_unit = f"{company_name} Group Entity"
 
-            if rel_type != "other" or core_token in norm:
+            if rel_type != "other" or brand_match:
                 additional.append(DomainCandidate(
                     domain=norm,
                     normalized_domain=norm,
                     source_url=f"https://{norm}",
-                    discovery_source="corporate_crosslink",
+                    discovery_source=source,
                     relationship_type=rel_type,
                     associated_brand_or_unit=brand_unit,
                 ))

@@ -246,6 +246,43 @@ def _format_executive_brief(company_name: str, grouped: dict[str, list[ResearchF
     return "\n\n".join(paragraphs)
 
 
+def _enrich_lead_from_evidence(session, lead: Lead, job_id: str) -> None:
+    """Fill blank lead attributes from quote-verified facts (never overwrite user data)."""
+    if lead.industry and lead.location:
+        return
+    facts = session.scalars(select(ResearchFact).where(
+        ResearchFact.job_id == job_id,
+        ResearchFact.verification_status == "reported",
+    )).all()
+
+    def find(terms: tuple[str, ...], categories: tuple[str, ...], max_length: int) -> str | None:
+        for fact in facts:
+            if fact.category not in categories:
+                continue
+            name = (fact.field_name or "").casefold()
+            value = (fact.value or "").strip()
+            if value and len(value) <= max_length and any(term in name for term in terms):
+                return value
+        return None
+
+    if not lead.industry:
+        industry = find(
+            ("industry", "sector", "vertical"),
+            ("industry_market", "company", "company_identity", "competitors"),
+            255,
+        )
+        if industry:
+            lead.industry = industry
+    if not lead.location:
+        location = find(
+            ("headquarter", "head office", "registered office", "location", "city"),
+            ("company", "company_identity", "manufacturing_infrastructure"),
+            500,
+        )
+        if location:
+            lead.location = location
+
+
 def _generate_report_narratives(company_name: str, profile_arn: str | None,
                                 facts_by_category: dict[str, list[dict]]) -> tuple[str, dict[str, str]]:
     """Synthesize executive overview and section narratives using Bedrock if profile provided."""
@@ -293,9 +330,13 @@ def _synthesize_report(job_id: str, company_id: str, limitations: list[str],
         for fact in facts:
             grouped.setdefault(fact.category, []).append(fact)
 
+        # Only quote-verified facts may drive synthesis, scoring and sales guidance.
+        # Unverified and conflicting claims stay visible as findings but never become advice.
+        supported_facts = [f for f in facts if f.verification_status == "reported"]
+
         facts_dict = {}
         for category, items in grouped.items():
-            valid_items = [f for f in items if f.verification_status in {"reported", "conflicting"}]
+            valid_items = [f for f in items if f.verification_status == "reported"]
             if valid_items:
                 facts_dict[category] = [{"field_name": f.field_name, "value": f.value} for f in valid_items]
 
@@ -303,7 +344,7 @@ def _synthesize_report(job_id: str, company_id: str, limitations: list[str],
         strategic_analysis = generate_strategic_analysis(
             company_name=company_name,
             domain=domain,
-            facts=facts,
+            facts=supported_facts,
             profile_arn=profile_arn,
         )
 
@@ -311,7 +352,7 @@ def _synthesize_report(job_id: str, company_id: str, limitations: list[str],
         product_opportunities = evaluate_product_opportunities(
             company_name=company_name,
             domain=domain,
-            facts=facts,
+            facts=supported_facts,
             profile_arn=profile_arn,
         )
 
@@ -319,9 +360,10 @@ def _synthesize_report(job_id: str, company_id: str, limitations: list[str],
         one_page_summary = generate_one_page_summary(
             company_name=company_name,
             domain=domain,
-            facts=facts,
+            facts=supported_facts,
             analysis=strategic_analysis,
             product_opportunities=product_opportunities,
+            country=comp.country if comp else None,
         )
 
         # 4. What Changed Since Last Research Run
@@ -336,8 +378,8 @@ def _synthesize_report(job_id: str, company_id: str, limitations: list[str],
                 ResearchFact.job_id == previous_job.id
             )).all()
         what_changed = detect_research_changes(
-            current_facts=facts,
-            previous_facts=previous_facts,
+            current_facts=supported_facts,
+            previous_facts=[f for f in previous_facts if f.verification_status == "reported"],
             company_name=company_name,
         )
 
@@ -370,10 +412,16 @@ def _synthesize_report(job_id: str, company_id: str, limitations: list[str],
             elif any(item.verification_status == "conflicting" for item in items):
                 text += "\nConflicting claims are retained for review."
 
+            if run and run.status == "failed":
+                section_status = "failed"
+            elif items:
+                section_status = "available"
+            else:
+                section_status = "not_available"
             sections.append({
                 "category": category,
                 "title": TITLES.get(category, category.replace("_", " ").title()),
-                "status": "available" if items else "not_available",
+                "status": section_status,
                 "fact_ids": fact_ids,
                 "text": text,
             })
@@ -508,18 +556,25 @@ def run_research_job(job_id: str) -> dict:
                         CompanyDomain.verification_status == "verified",
                         CompanyDomain.is_excluded.is_(False),
                     )).all()
-                    for rd in related_domains:
+                    # Brand and product portals carry the operational evidence; crawl them
+                    # before generic regional/other domains, highest confidence first.
+                    relation_rank = {"brand": 0, "product": 1, "subsidiary": 2,
+                                     "primary_corporate": 3, "regional": 4}
+                    for rd in sorted(related_domains, key=lambda d: (
+                        relation_rank.get(d.relationship_type, 5), -(d.confidence_score or 0.0)
+                    )):
                         norm = rd.normalized_domain
                         if norm and norm != domain and norm not in verified_secondary_domains:
                             verified_secondary_domains.append(norm)
 
-            for sec_dom in verified_secondary_domains[:3]:
+            crawled_secondary_domains: list[str] = []
+            for sec_dom in verified_secondary_domains[:4]:
                 if _job_cancelled(job_id):
                     break
                 try:
                     sec_pages, sec_notes, sec_bytes = gather_official_pages(
                         sec_dom, max_pages=min(max_pages, 8), max_depth=1,
-                        max_bytes=min(max_bytes, 1_000_000),
+                        max_total_bytes=min(max_bytes, 1_000_000),
                         cancelled=lambda: _job_cancelled(job_id),
                     )
                     _total_bytes += sec_bytes
@@ -531,9 +586,16 @@ def run_research_job(job_id: str) -> dict:
                                 session.add(ResearchJobSource(job_id=job_id, source_id=source.id))
                                 session.flush()
                     pages_count += len(sec_pages)
+                    crawled_secondary_domains.append(sec_dom)
                 except Exception as sec_exc:
                     logger.warning("Secondary domain crawl for '%s' notice: %s", sec_dom, sec_exc)
                     limitations.append(f"Secondary domain '{sec_dom}' crawl notice: {_error_text(str(sec_exc))}")
+            if crawled_secondary_domains:
+                limitations.append(
+                    "Secondary company domains crawled: " + ", ".join(crawled_secondary_domains) + "."
+                )
+            elif len(verified_secondary_domains) > 0:
+                limitations.append("Secondary company domains were verified but none could be crawled.")
             if settings.research_discovery_enabled and not _job_cancelled(job_id):
                 try:
                     discovery = run_discovery(
@@ -565,8 +627,10 @@ def run_research_job(job_id: str) -> dict:
         job.pages_processed = pages_count
         job.sources_count = len(sources)
         job.documents_analyzed = sum(1 for s in sources if getattr(s, "is_document", False))
-        if errors or limitations:
-            job.error = "; ".join(errors + limitations[:4])[:1000]
+        # Coverage limitations are records of what public research could and could not
+        # reach; they are not job errors and must not mark a delivered report as partial.
+        if errors:
+            job.error = "; ".join(errors)[:1000]
 
     selected_categories = set(RESEARCH_CATEGORIES) if depth == "comprehensive" else {
         "company", "news", "leadership", "signals", "financial",
@@ -664,7 +728,7 @@ def run_research_job(job_id: str) -> dict:
             ResearchSource.id.in_(select(ResearchJobSource.source_id).where(ResearchJobSource.job_id == job_id))
         )) or 0
         job.status = ("failed" if not report else
-                      "partial" if failed or job.error or errors or limitations else "completed")
+                      "partial" if failed or errors else "completed")
         job.stage, job.progress, job.finished_at, job.updated_at = (
             "completed" if job.status == "completed" else "partial",
             100, now(), now()
@@ -683,6 +747,7 @@ def run_research_job(job_id: str) -> dict:
                 lead.research_job_id = job.id
                 lead.last_researched_at = now()
                 lead.research_error = job.error
+                _enrich_lead_from_evidence(session, lead, job.id)
             from app.models import CompanyDomain
             doms = session.scalars(select(CompanyDomain).where(CompanyDomain.lead_id == target_lead_id)).all()
             for cd in doms:

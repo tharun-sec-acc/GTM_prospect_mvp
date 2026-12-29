@@ -147,12 +147,15 @@ def _summary(session: Session, job: ResearchJob):
 
 def _detail(session: Session, job: ResearchJob):
     summary = _summary(session, job)
+    report = _report_for_job(session, job.id)
     runs = session.scalars(select(ResearchAgentRun).where(
         ResearchAgentRun.job_id == job.id
     ).order_by(ResearchAgentRun.agent)).all()
     summary.update({
         "stage": job.stage,
         "error": job.error,
+        # Coverage caveats are kept separate from errors so they never read as failures.
+        "limitations": report.limitations if report else [],
         "sources_count": job.sources_count,
         "pages_processed": job.pages_processed,
         "documents_analyzed": getattr(job, "documents_analyzed", 0),
@@ -238,7 +241,7 @@ def create_research(data: ResearchRequest, session: Session = Depends(get_db)):
     cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, settings.research_cache_ttl_hours))
     recent = session.scalar(select(ResearchJob).where(
         ResearchJob.company_id == company.id,
-        ResearchJob.status == "completed",
+        ResearchJob.status.in_(("completed", "partial")),
         ResearchJob.depth == data.depth,
         ResearchJob.inference_profile_id == data.inference_profile_id,
         ResearchJob.created_at >= cutoff,

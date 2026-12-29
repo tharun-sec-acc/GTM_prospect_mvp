@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import DirectOutreachPanel from "../../../components/direct-outreach-panel";
 import IntelligenceWorkspace from "../../../components/intelligence-workspace";
@@ -103,6 +103,11 @@ export default function LeadProfilePage() {
   const [makeNewPrimary, setMakeNewPrimary] = useState(false);
   const [addingDomain, setAddingDomain] = useState(false);
   const [actionNotice, setActionNotice] = useState("");
+  const discoveryPollRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (discoveryPollRef.current !== null) window.clearInterval(discoveryPollRef.current);
+  }, []);
 
   const reloadProfile = () => {
     loadProfile(params.id).then(setProfile).catch(() => {});
@@ -117,7 +122,18 @@ export default function LeadProfilePage() {
       });
       if (res.ok) {
         setActionNotice("Autonomous discovery running across official sources...");
+        if (discoveryPollRef.current !== null) window.clearInterval(discoveryPollRef.current);
         setTimeout(reloadProfile, 1200);
+        // Discovery runs as a background job; refresh the ecosystem table until it lands.
+        let remaining = 24;
+        discoveryPollRef.current = window.setInterval(() => {
+          remaining -= 1;
+          reloadProfile();
+          if (remaining <= 0 && discoveryPollRef.current !== null) {
+            window.clearInterval(discoveryPollRef.current);
+            discoveryPollRef.current = null;
+          }
+        }, 5000);
       }
     } catch {
       alert("Failed to initiate domain discovery.");

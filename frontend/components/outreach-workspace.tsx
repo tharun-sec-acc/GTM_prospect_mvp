@@ -1270,7 +1270,7 @@ export default function OutreachWorkspace({
               busy={busy}
               act={act}
               onAdded={count =>
-                setNotice(`${count} recipient(s) enrolled! Drafts automatically populated with LeadRoad <> DENSO Solwer TWMS copy.`)
+                setNotice(`${count} recipient(s) enrolled! Drafts automatically populated with Leads <> DENSO Solwer TWMS copy.`)
               }
             />
 
@@ -1281,7 +1281,7 @@ export default function OutreachWorkspace({
                   <span className="feature-label">
                     <UiIcon name="spark" size={16} /> BEDROCK AI DRAFT GENERATOR & PROMPT GROUNDING
                   </span>
-                  <h3 style={{ marginTop: "4px" }}>LeadRoad &lt;&gt; DENSO Solwer TWMS Outreach System</h3>
+                  <h3 style={{ marginTop: "4px" }}>leads &lt;&gt; DENSO Solwer TWMS Outreach System</h3>
                 </div>
                 <span className="status-pill ai">
                   {bedrock?.model_id?.includes("claude") ? "CLAUDE 3.5 SONNET ACTIVE" : "AI ENGINE READY"}

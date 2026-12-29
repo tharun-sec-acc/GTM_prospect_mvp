@@ -391,7 +391,7 @@ export default function DirectOutreachPanel({
         <div className="section-title" style={{ marginBottom: "12px" }}>
           <div>
             <span className="feature-label">
-              <UiIcon name="mail" size={16} /> LEADROAD &lt;&gt; DENSO SOLWER TWMS DIRECT OUTREACH
+              <UiIcon name="mail" size={16} />  &lt;&gt; DENSO SOLWER TWMS DIRECT OUTREACH
             </span>
             <h3 style={{ margin: "4px 0 0", fontSize: "18px" }}>
               2. Compose &amp; Send Outreach Email

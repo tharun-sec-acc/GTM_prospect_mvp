@@ -1,14 +1,49 @@
-docker .env
+# --- Secrets and local environment files ---
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# --- Local compose overrides (host port mappings, local tweaks) ---
+docker-compose.override.yml
+
+# --- Python environments, caches and local databases ---
 .venv/
+.venv*/
+venv/
+/venv
 __pycache__/
 .pytest_cache/
-.next/
-node_modules/
 *.pyc
+*.pyo
+*.sqlite3
 *.db
+
+# --- Node / Next.js build output and caches ---
+/package-lock.json
+node_modules/
+.next/
 *.tsbuildinfo
 coverage/
 frontend/test-results/
 frontend/playwright-report/
-backend/attachments/
-.env
+frontend/.tools/
+
+# --- Runtime data (uploaded attachments, exports, scratch output) ---
+attachments/
+out-tmp/
+
+# --- Tooling and editor / agent state ---
+.freebuff/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Local helper scripts, logs, patches and session notes ---
+/_*
+/*.log
+/*.patch
+/tmp_*.md
+SESSION_CONTEXT.md
+session files/

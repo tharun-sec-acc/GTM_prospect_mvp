@@ -267,7 +267,7 @@ def build_denso_solwer_twms_sequence(
     contact_first_name: str | None = None,
     steps: int = 4,
 ) -> list[dict[str, str]]:
-    """Build personalized LeadRoad <> DENSO Solwer TWMS 4-step outreach and follow-up copy."""
+    """Build personalized <> DENSO Solwer TWMS 4-step outreach and follow-up copy."""
     safe_company = (company or "your company").strip() or "your company"
     first_name = (contact_first_name or "").strip() or "there"
 

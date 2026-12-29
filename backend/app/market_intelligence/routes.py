@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 
 from app.database import get_db
 from app.models import Lead, new_id, now
@@ -39,13 +39,53 @@ from app.market_intelligence.schemas import (
     MarketWebhookTestPayload,
 )
 from app.market_intelligence.services.source_discovery import SourceDiscoveryService
+from app.market_intelligence.services.source_registry import seed_product_catalog, seed_source_registry
 from app.market_intelligence.services.crawl_service import CrawlService
 from app.market_intelligence.services.pipeline_orchestrator import MarketIntelligenceOrchestrator
+from app.market_intelligence.services.product_matching import ProductMatchingService
 from app.market_intelligence.services.webhook_dispatcher import WebhookDispatcherService
 from app.market_intelligence.providers.playwright_provider import normalize_url
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/market-intelligence", tags=["Market Intelligence"])
+
+
+def _backfill_event_opportunities(session: Session) -> None:
+    """Scores previously ingested events that had no product catalogue to match against."""
+    matcher = ProductMatchingService()
+    events = session.scalars(select(MarketEvent).where(~MarketEvent.opportunities.any())).all()
+    for event in events:
+        if not event.company:
+            continue
+        try:
+            matcher.evaluate_event_for_opportunities(session, event, event.company)
+        except Exception:
+            logger.exception("Opportunity backfill failed for event %s", event.id)
+            session.rollback()
+
+
+def ensure_market_registry(session: Session = Depends(get_db)) -> None:
+    """Seeds the Solwer product catalogue and monitoring sources on first use.
+
+    Both registries previously existed only in the test fixtures, so a fresh
+    deployment had no products to match against and could never produce a
+    single opportunity signal.
+    """
+    try:
+        if (session.scalar(select(func.count(MarketSource.id))) or 0) <= 1:
+            seed_source_registry(session)
+        if (session.scalar(select(func.count(ProductCatalog.id))) or 0) == 0:
+            seed_product_catalog(session)
+            _backfill_event_opportunities(session)
+    except Exception:
+        logger.exception("Market intelligence registry seeding failed")
+        session.rollback()
+
+
+router = APIRouter(
+    prefix="/api/market-intelligence",
+    tags=["Market Intelligence"],
+    dependencies=[Depends(ensure_market_registry)],
+)
 
 
 @router.get("/overview", response_model=MarketIntelligenceOverview)
@@ -177,6 +217,7 @@ def get_opportunity_signals(
     company_status: Optional[str] = Query(None, description="existing or new"),
     review_status: Optional[str] = Query(None, description="new, reviewed, approved, dismissed"),
     company_name: Optional[str] = Query(None, description="Filter by company name"),
+    search: Optional[str] = Query(None, description="Free-text search across company, event and product"),
     lead_id: Optional[str] = Query(None, description="Filter by GTM lead ID"),
     limit: int = Query(200, ge=1, le=500),
     session: Session = Depends(get_db),
@@ -203,6 +244,13 @@ def get_opportunity_signals(
         query = query.where(MarketCompany.gtm_lead_id == lead_id)
     if company_name:
         query = query.where(MarketCompany.company_name.ilike(f"%{company_name}%"))
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        query = query.where(or_(
+            MarketCompany.company_name.ilike(term),
+            MarketEvent.event_title.ilike(term),
+            ProductCatalog.name.ilike(term),
+        ))
 
     opps = session.scalars(query.order_by(desc(OpportunitySignal.market_signal_score)).limit(limit)).all()
 

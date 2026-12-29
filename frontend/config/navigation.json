@@ -1,0 +1,8 @@
+[
+  { "href": "/overview", "label": "Global overview", "icon": "grid", "description": "Consolidated performance across products" },
+  { "href": "/dashboard", "label": "Dashboard", "icon": "companies", "description": "Import, research and outreach" },
+  { "href": "/#companies", "label": "Companies & leads", "icon": "companies", "description": "Import, discover and connect" },
+  { "href": "/followups", "label": "Outreach", "icon": "mail", "description": "Thoughtful outreach, reviewed by you" },
+  { "href": "/meetings", "label": "Calendar", "icon": "calendar", "description": "Organizer availability & AI MoM" },
+  { "href": "/zoho", "label": "Zoho CRM", "icon": "link", "description": "Zoho CRM synchronization" }
+]

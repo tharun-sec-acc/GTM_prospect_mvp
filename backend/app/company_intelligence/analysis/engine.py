@@ -20,6 +20,20 @@ from app.company_intelligence.models import ResearchFact
 
 logger = logging.getLogger(__name__)
 
+NOT_DISCLOSED = "Not disclosed in retrieved public sources"
+
+
+def _category_values(facts: list[ResearchFact], *categories: str, limit: int = 3) -> list[str]:
+    for category in categories:
+        values = [f"{f.field_name}: {f.value}".strip() for f in facts if f.category == category and (f.value or "").strip()]
+        if values:
+            return list(dict.fromkeys(values))[:limit]
+    return []
+
+
+def _first_category_values(facts: list[ResearchFact], *categories: str, limit: int = 3) -> list[str]:
+    return _category_values(facts, *categories, limit=limit)
+
 
 def generate_strategic_analysis(
     company_name: str,
@@ -76,66 +90,69 @@ def generate_strategic_analysis(
     except Exception as exc:
         logger.warning("Strategic analysis LLM call failed: %s; falling back to deterministic template.", exc)
 
-    # Deterministic fallback structured analysis
-    facts_by_cat: dict[str, list[str]] = {}
-    for f in facts:
-        facts_by_cat.setdefault(f.category, []).append(f"{f.field_name}: {f.value}")
+    # Deterministic fallback: every field is either an evidenced fact or an explicit
+    # "not disclosed" marker. Nothing is invented when evidence is missing.
+    identity = _first_category_values(facts, "company", "company_identity", limit=3)
+    operations = _category_values(facts, "business_operations", limit=3)
+    fleet = _category_values(facts, "fleet_transportation", limit=3)
+    facilities = _category_values(facts, "manufacturing_infrastructure", limit=3)
+    technology = _category_values(facts, "technology_digital", limit=2)
+    financial = _category_values(facts, "financial", "financial_research", limit=3)
+    industry = _category_values(facts, "industry_market", "competitors", limit=3)
+    news = _category_values(facts, "news", "news_developments", limit=4)
+    signals = _category_values(facts, "signals", "pain_points_opportunities", limit=4)
 
     return {
         "business_model": {
-            "what_it_sells": facts_by_cat.get("company_identity", facts_by_cat.get("company", ["Commercial operations and services."]))[0],
-            "customer_segments": "Enterprise B2B, industrial and commercial accounts.",
-            "industries_served": "Logistics, automotive, manufacturing, and allied sectors.",
-            "revenue_generation_model": "Product sales and specialized service delivery.",
-            "key_business_divisions": ["Core Business Operations", "Value-Added Services"],
-            "geographic_presence": "Regional and nationwide facility network.",
+            "what_it_sells": "; ".join(identity) or NOT_DISCLOSED,
+            "customer_segments": NOT_DISCLOSED,
+            "industries_served": "; ".join(industry) or NOT_DISCLOSED,
+            "revenue_generation_model": "; ".join(financial) or NOT_DISCLOSED,
+            "key_business_divisions": operations[:3],
+            "geographic_presence": "; ".join(facilities[:2]) or NOT_DISCLOSED,
         },
         "financial_analysis": {
-            "revenue_summary": "; ".join(facts_by_cat.get("financial_research", facts_by_cat.get("financial", ["Financial metrics not fully disclosed on official pages."]))[:3]),
-            "profitability_trend": "Subject to operational cost management and volume demand.",
-            "capital_expenditures": "Disclosed in statutory filings.",
-            "growth_trajectory": "Aligned with sector demand.",
-            "financial_health_rating": "Moderate / Solid operating base",
+            "revenue_summary": "; ".join(financial) or NOT_DISCLOSED,
+            "profitability_trend": NOT_DISCLOSED,
+            "capital_expenditures": NOT_DISCLOSED,
+            "growth_trajectory": NOT_DISCLOSED,
+            "financial_health_rating": NOT_DISCLOSED,
         },
         "operational_analysis": {
-            "manufacturing_footprint": "; ".join(facts_by_cat.get("manufacturing_infrastructure", ["Manufacturing and facility locations reported."])[:3]),
-            "fleet_and_logistics_scale": "; ".join(facts_by_cat.get("fleet_transportation", ["Transport fleet and logistical handling operations."])[:3]),
-            "warehousing_network": "Depots, distribution hubs, and warehousing capacity.",
-            "supply_chain_dependencies": "Inbound supplier shipments, transit reliability, and multi-depot coordination.",
-            "operational_complexity_level": "High - multi-facility logistics and operational workflows.",
+            "manufacturing_footprint": "; ".join(facilities) or NOT_DISCLOSED,
+            "fleet_and_logistics_scale": "; ".join(fleet) or NOT_DISCLOSED,
+            "warehousing_network": "; ".join(item for item in operations if "warehouse" in item.lower()) or NOT_DISCLOSED,
+            "supply_chain_dependencies": NOT_DISCLOSED,
+            "operational_complexity_level": NOT_DISCLOSED,
         },
         "technology_maturity": {
-            "erp_systems_identified": "; ".join(facts_by_cat.get("technology_digital", ["Enterprise management software in use."])[:2]),
-            "cloud_and_digital_adoption": "Digitization of customer touchpoints and tracking.",
-            "automation_level": "Standard process automation with digital upgrade opportunities.",
-            "telematics_or_iot": "Fleet telematics and asset tracking deployed.",
-            "maturity_stage": "Developing",
+            "erp_systems_identified": "; ".join(technology) or NOT_DISCLOSED,
+            "cloud_and_digital_adoption": NOT_DISCLOSED,
+            "automation_level": NOT_DISCLOSED,
+            "telematics_or_iot": NOT_DISCLOSED,
+            "maturity_stage": NOT_DISCLOSED,
         },
         "business_development_signals": [
             {
                 "signal": item,
-                "date_or_period": "Recent",
-                "relevance_to_sales": "High - indicates operational momentum and expansion.",
-                "implication": "Potential requirement for enhanced operational tooling."
+                "date_or_period": "As reported",
+                "relevance_to_sales": "Evidenced public development; confirm timing in discovery.",
+                "implication": "Validate whether the change creates an operational requirement.",
             }
-            for item in facts_by_cat.get("news_developments", facts_by_cat.get("news", ["Ongoing business expansion"]))[:4]
+            for item in news
         ],
         "swot_analysis": {
-            "strengths": facts_by_cat.get("company_identity", ["Established market reputation", "Extensive physical operating network"])[:3],
-            "weaknesses": ["Rising operational expenses", "Complex multi-hub coordination"],
-            "opportunities": ["Digital workflow modernization", "Automated fleet inspection and warehouse optimization"],
-            "threats": ["Intense market competition", "Fluctuating logistics and fuel input costs"],
+            "strengths": operations[:3],
+            "weaknesses": signals[:3],
+            "opportunities": signals[:3],
+            "threats": [],
         },
         "strategic_opportunities": [
             {
-                "area": "Transport & Warehouse Coordination",
-                "challenge_observed": "Multi-site dispatch and inventory transit tracking.",
-                "recommended_intervention": "End-to-end TWMS integration to eliminate manual dispatch bottlenecks."
-            },
-            {
-                "area": "Fleet Asset Health & Inspection",
-                "challenge_observed": "Preventing vehicle turnaround delays and unexpected maintenance downtime.",
-                "recommended_intervention": "Deploy VDI (Vehicle Digital Inspection) mobile checklists."
+                "area": item.split(":", 1)[0].strip() or "Operational improvement",
+                "challenge_observed": item,
+                "recommended_intervention": "Validate the evidenced challenge on a discovery call before proposing a solution.",
             }
+            for item in signals[:3]
         ],
     }

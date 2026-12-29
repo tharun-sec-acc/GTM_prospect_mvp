@@ -14,33 +14,51 @@ from app.company_intelligence.models import ResearchFact
 logger = logging.getLogger(__name__)
 
 
+NOT_DISCLOSED = "Not disclosed in retrieved public sources"
+
+
 def generate_one_page_summary(
     company_name: str,
     domain: str,
     facts: list[ResearchFact],
     analysis: dict[str, Any],
     product_opportunities: list[dict[str, Any]],
+    country: str | None = None,
 ) -> dict[str, Any]:
     """Generate a high-density, 1-page executive summary for sales representatives and executives."""
     facts_by_cat: dict[str, list[ResearchFact]] = {}
     for f in facts:
         facts_by_cat.setdefault(f.category, []).append(f)
 
+    def disclosed(value: Any) -> str:
+        text = str(value).strip() if value is not None else ""
+        return "" if text.lower().startswith("not disclosed") else text
+
     # 1. Company Overview
-    overview_text = analysis.get("business_model", {}).get("what_it_sells", f"{company_name} corporate operations.")
-    raw_industry = analysis.get("business_model", {}).get("industries_served", "Commercial & Industrial")
+    overview_text = disclosed(analysis.get("business_model", {}).get("what_it_sells"))
+    raw_industry = analysis.get("business_model", {}).get("industries_served")
     if isinstance(raw_industry, list):
-        industry = [re.sub(r"([a-z&])([A-Z])", r"\1 \2", str(item)).strip() for item in raw_industry]
+        industry = " · ".join(
+            item for item in (re.sub(r"([a-z&])([A-Z])", r"\1 \2", str(entry)).strip() for entry in raw_industry) if item
+        )
     elif isinstance(raw_industry, str):
         industry = re.sub(r"([a-z&])([A-Z])", r"\1, \2", raw_industry).strip()
     else:
-        industry = "Commercial & Industrial"
+        industry = ""
+    if not disclosed(industry):
+        industry_fact = next(
+            (f for f in facts
+             if any(term in f.field_name.lower() for term in ("industry", "sector", "vertical"))),
+            None,
+        )
+        industry = f"{industry_fact.field_name}: {industry_fact.value}" if industry_fact else NOT_DISCLOSED
 
-    hq = "India"
+    hq = ""
     for f in facts_by_cat.get("company_identity", facts_by_cat.get("company", [])):
         if "headquarter" in f.field_name.lower() or "location" in f.field_name.lower():
             hq = f.value
             break
+    hq = hq or (country or "").strip() or NOT_DISCLOSED
 
     # 2. Business Scale
     revenue = "Not disclosed in public official pages"
@@ -68,7 +86,7 @@ def generate_one_page_summary(
         if annual_rev_fact.reporting_period and annual_rev_fact.reporting_period.lower() not in revenue.lower():
             revenue += f" ({annual_rev_fact.reporting_period})"
 
-    fleet_scale = "Disclosed in logistics/transport operations"
+    fleet_scale = NOT_DISCLOSED
     fleet_facts = [
         f for f in facts_by_cat.get("fleet_transportation", [])
         if any(term in f.field_name.lower() for term in ("fleet", "truck", "vehicle", "tank", "trailer", "carrier", "ship", "transport"))
@@ -76,7 +94,7 @@ def generate_one_page_summary(
     if fleet_facts:
         fleet_scale = "; ".join(dict.fromkeys(f.value.strip() for f in fleet_facts[:3]))
 
-    facilities = "Multiple operational hubs and regional branches"
+    facilities = NOT_DISCLOSED
     facility_facts = [
         f for f in facts_by_cat.get("manufacturing_infrastructure", [])
         if any(term in f.field_name.lower() for term in ("plant", "factory", "warehouse", "depot", "hub", "facility", "center", "park"))
@@ -92,12 +110,16 @@ def generate_one_page_summary(
         for f in facts_by_cat.get("news_developments", facts_by_cat.get("news", []))[:3]:
             recent_developments.append(f"{f.field_name}: {f.value}")
 
-    # 4. Operational Insights
-    ops_insights = [
-        f"Operational Footprint: {analysis.get('operational_analysis', {}).get('manufacturing_footprint', 'Active multi-site operations.')}",
-        f"Logistics & Network: {analysis.get('operational_analysis', {}).get('fleet_and_logistics_scale', 'Fleet and warehouse distribution.')}",
-        f"Technology Adoption: {analysis.get('technology_maturity', {}).get('erp_systems_identified', 'Enterprise ERP and tracking tools.')}",
-    ]
+    # 4. Operational Insights (only evidenced statements; no placeholders)
+    def insight(label: str, value: Any) -> str | None:
+        text = disclosed(value)
+        return f"{label}: {text}" if text else None
+
+    ops_insights = [item for item in (
+        insight("Operational Footprint", analysis.get("operational_analysis", {}).get("manufacturing_footprint")),
+        insight("Logistics & Network", analysis.get("operational_analysis", {}).get("fleet_and_logistics_scale")),
+        insight("Technology Adoption", analysis.get("technology_maturity", {}).get("erp_systems_identified")),
+    ) if item]
 
     # 5. Top Solwer Product Opportunities (All 6 products)
     top_opportunities = []

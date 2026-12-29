@@ -26,6 +26,7 @@ export type AgentRun = {
 export type ResearchJob = JobSummary & {
   stage: string; error: string | null; sources_count: number; pages_processed: number;
   documents_analyzed?: number; facts_count: number; agents: AgentRun[];
+  limitations?: string[];
 };
 export type Citation = {
   source_id: string; url: string; title: string; excerpt: string; page_number: number | null;

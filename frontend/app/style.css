@@ -771,6 +771,27 @@ progress::-moz-progress-bar { background: #d20f32; border-radius: 9999px; }
   .workspace-journey { grid-template-columns: 1fr; }
 }
 
+/* Outreach mobile-friendly */
+@media (max-width: 700px) {
+  .outreach-workspace header { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .outreach-workspace header .button-link { width: 100%; justify-content: center; }
+  .workflow-steps { padding: 14px 16px; gap: 8px 16px; }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .master-draft-card { padding: 16px; }
+  .master-draft-header { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .sequence-step-header { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .sequence-step-title { flex-wrap: wrap; }
+  .inbound-stat-grid { grid-template-columns: 1fr 1fr; }
+  .inbound-feed-table { display: block; overflow-x: auto; }
+  .recipient-thread { padding: 16px; }
+  .actions { flex-direction: column; align-items: stretch; }
+  .actions > button, .actions > .button-link { width: 100%; justify-content: center; }
+  .composer-toolbar { gap: 4px; }
+  .toolbar-btn { font-size: 12px; padding: 4px 6px; }
+  .inbound-analytics-card { padding: 16px; }
+  .meeting-alert-card { flex-direction: column; }
+}
+
 /* =========================================================================
    3-Panel Lead Conversation Workspace (AI Sales Intelligence & Follow-up)
    ========================================================================= */

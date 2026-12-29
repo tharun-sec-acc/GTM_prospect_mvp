@@ -2,43 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import UiIcon, { type IconName } from "./ui-icon";
 import ProductSelector from "./product-selector";
+import navigationConfig from "../config/navigation.json";
 
-const navigation: { href: string; label: string; icon: IconName; description: string }[] = [
-  { href: "/overview", label: "Global overview", icon: "grid", description: "Consolidated performance across products" },
-  { href: "/dashboard", label: "Dashboard", icon: "companies", description: "Import, research and outreach" },
-  { href: "/#companies", label: "Companies & leads", icon: "companies", description: "Import, discover and connect" },
-  { href: "/intelligence", label: "Company intelligence", icon: "spark", description: "Evidence-backed company research" },
-  { href: "/market-intelligence", label: "Market Intelligence", icon: "search", description: "Automotive discoveries & opportunity detection" },
-  { href: "/followups", label: "Outreach", icon: "mail", description: "Thoughtful outreach, reviewed by you" },
-  { href: "/meetings", label: "Calendar", icon: "calendar", description: "Organizer availability & AI MoM" },
-  { href: "/zoho", label: "Zoho CRM", icon: "link", description: "Zoho CRM synchronization" },
-];
+const navigation = navigationConfig as { href: string; label: string; icon: IconName; description: string }[];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [unreadAlertsCount, setUnreadAlertsCount] = useState<number>(0);
-
-  useEffect(() => {
-    const fetchUnread = async () => {
-      try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-        const res = await fetch(`${apiUrl}/api/market-intelligence/alerts?unread_only=true`, { cache: "no-store" });
-        if (res.ok) {
-          const alerts = await res.json();
-          setUnreadAlertsCount(alerts.length);
-        }
-      } catch {
-        // quiet ignore in local/offline
-      }
-    };
-    fetchUnread();
-    const interval = setInterval(fetchUnread, 15000);
-    return () => clearInterval(interval);
-  }, [pathname]);
 
   const current = navigation.find(item => item.href === "/dashboard" ? pathname === "/" || pathname === "/dashboard"
     : item.href === "/#companies" ? pathname.startsWith("/leads/")
@@ -79,31 +52,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           className={`nav-link${current?.href === item.href ? " active" : ""}`}
           onClick={() => setMenuOpen(false)}><UiIcon name={item.icon} /><span>{item.label}</span>
           {item.icon === "spark" && <span className="nav-tag">AI</span>}
-          {item.href === "/market-intelligence" && unreadAlertsCount > 0 && (
-            <span
-              style={{
-                marginLeft: "auto",
-                background: "var(--red, #e11d48)",
-                color: "#ffffff",
-                fontSize: 10,
-                fontWeight: 700,
-                padding: "1px 6px",
-                borderRadius: 999,
-                display: "inline-flex",
-                alignItems: "center",
-                lineHeight: "14px",
-              }}
-            >
-              {unreadAlertsCount}
-            </span>
-          )}
         </Link>)}
       </nav>
       <div className="sidebar-guide">
         <span className="icon-tile"><UiIcon name="link" /></span>
         <strong>Evidence before outreach.</strong>
         <p>Research the company. Review the sources. Make every conversation relevant.</p>
-        <Link href="/intelligence" onClick={() => setMenuOpen(false)}>Explore intelligence <UiIcon name="arrow" size={16} /></Link>
+        <Link href="/dashboard" onClick={() => setMenuOpen(false)}>Open dashboard <UiIcon name="arrow" size={16} /></Link>
       </div>
       <div className="sidebar-bottom"><span className="local-dot" /><div><strong>Local workspace</strong><small>Private pilot · No sign-in</small></div></div>
     </aside>

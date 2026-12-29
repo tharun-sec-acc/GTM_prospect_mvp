@@ -405,3 +405,35 @@ def test_selected_facts_only_for_correct_lead_and_never_approve(research, monkey
     assert client.post(f"/enrollments/{enrollment}/generate",
                        json={"context": "Approved offering", "research_fact_ids": [fact["id"]]}).status_code == 400
     assert len(contexts) == 1
+
+
+def test_secondary_domain_crawl_uses_the_supported_signature(research, monkeypatch):
+    client, factory, lead_id, _, _ = research
+    from app.models import CompanyDomain, new_id
+
+    with factory.begin() as session:
+        session.add(CompanyDomain(
+            id=new_id(), lead_id=lead_id, domain="brand.example.net",
+            normalized_domain="brand.example.net", relationship_type="brand",
+            verification_status="verified", confidence_score=0.9,
+            discovery_source="corporate_crosslink", research_status="unresearched",
+            is_primary=False, is_excluded=False,
+        ))
+
+    crawled = []
+
+    def strict_crawl(domain, max_pages, max_depth, max_total_bytes, cancelled=None):
+        # Mirrors the real gather_official_pages signature so a wrong keyword fails loudly.
+        crawled.append(domain)
+        text = f"{domain} Synthetic Company manufactures test components."
+        return [website.Page(f"https://{domain}/", "Synthetic Company", text, [], now(), "company",
+                             hashlib.sha256(text.encode()).hexdigest())], [], len(text)
+
+    monkeypatch.setattr(orchestrator, "gather_official_pages", strict_crawl)
+    created = submit(client, lead_id, depth="comprehensive").json()
+    result = orchestrator.run_research_job(created["job_id"])
+    assert "brand.example.net" in crawled
+    assert result["status"] == "completed"
+    detail = client.get(f"/intelligence/research/{created['job_id']}").json()
+    assert detail["error"] is None
+    assert any("brand.example.net" in note for note in detail["limitations"])

@@ -168,6 +168,7 @@ export async function fetchOpportunities(
   companyName?: string,
   leadId?: string,
   limit: number = 200,
+  search?: string,
 ): Promise<OpportunitySignalItem[]> {
   const params = new URLSearchParams();
   if (product && product !== "all") params.set("product", product);
@@ -175,6 +176,7 @@ export async function fetchOpportunities(
   if (companyStatus && companyStatus !== "all") params.set("company_status", companyStatus);
   if (companyName) params.set("company_name", companyName);
   if (leadId) params.set("lead_id", leadId);
+  if (search && search.trim()) params.set("search", search.trim());
   params.set("limit", String(limit));
   const res = await fetch(`${API}/api/market-intelligence/opportunities?${params.toString()}`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to fetch opportunities");

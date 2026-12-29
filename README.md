@@ -18,7 +18,7 @@ existing relationships and preservation risks; its status section is historical 
 implemented routes, migrations and workspaces named above.
 
 **Verification (17 November 2026):** the full backend suite ran to completion with **205 tests passing**
-(`backend: PYTHONPATH=. ../.venv_new/bin/pytest tests/ -q`), including LeadRoad <> DENSO Solwer TWMS copy
+(`backend: PYTHONPATH=. ../.venv_new/bin/pytest tests/ -q`), including <> DENSO Solwer TWMS copy
 automation, immediate draft pre-population, mailbox synchronization, received mail analytics, attachments, product CRUD,
 product-scoped import, cross-product campaign/enrollment rejection, templates and existing research/outreach coverage.
 Frontend type-check (`npm run typecheck`) and Next.js 15 production build (`npm run build`) completed with 0 errors across all 9 routes.

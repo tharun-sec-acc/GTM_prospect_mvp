@@ -136,6 +136,7 @@ export default function MarketIntelligencePage() {
   const [loading, setLoading] = useState(true);
   const [feedCategory, setFeedCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [oppSearch, setOppSearch] = useState("");
   const [productFilter, setProductFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [companyStatusFilter, setCompanyStatusFilter] = useState("all");
@@ -154,7 +155,7 @@ export default function MarketIntelligencePage() {
       const [ov, art, opp, comp, src, al, wl, prod, subs] = await Promise.all([
         fetchMarketOverview().catch(() => null),
         fetchMarketFeed(feedCategory, searchQuery).catch(() => []),
-        fetchOpportunities(productFilter, priorityFilter, companyStatusFilter, undefined, undefined, 200).catch(() => []),
+        fetchOpportunities(productFilter, priorityFilter, companyStatusFilter, undefined, undefined, 200, oppSearch).catch(() => []),
         fetchDiscoveredCompanies().catch(() => []),
         fetchSources().catch(() => []),
         fetchMarketAlerts().catch(() => []),
@@ -180,8 +181,12 @@ export default function MarketIntelligencePage() {
   };
 
   useEffect(() => {
-    loadAll();
-  }, [feedCategory, productFilter, priorityFilter, companyStatusFilter]);
+    const timer = setTimeout(() => {
+      loadAll();
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedCategory, productFilter, priorityFilter, companyStatusFilter, searchQuery, oppSearch]);
 
   const showNotice = (msg: string) => {
     setActionNotice(msg);
@@ -588,7 +593,7 @@ export default function MarketIntelligencePage() {
                 <div style={{ fontSize: 28, fontWeight: 800, color: "#16a34a", marginTop: 4 }}>
                   {overview?.sources_active ?? 60} / {overview?.sources_total ?? 62}
                 </div>
-                <small style={{ color: "#475569" }}>All 62 Indian websites configured</small>
+                <small style={{ color: "#475569" }}>{overview?.sources_total ?? 62} monitoring targets configured</small>
               </div>
             </div>
 
@@ -690,7 +695,7 @@ export default function MarketIntelligencePage() {
             <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap", alignItems: "center" }}>
               <input
                 type="text"
-                placeholder="Search headlines or companies…"
+                placeholder="Search headlines…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -798,6 +803,19 @@ export default function MarketIntelligencePage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {/* Filter pills */}
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+              <input
+                type="text"
+                placeholder="Search company, event or product…"
+                value={oppSearch}
+                onChange={(e) => setOppSearch(e.target.value)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 8,
+                  border: "1px solid #cbd5e1",
+                  fontSize: 13,
+                  minWidth: 260,
+                }}
+              />
               <select
                 value={productFilter}
                 onChange={(e) => setProductFilter(e.target.value)}
@@ -827,7 +845,9 @@ export default function MarketIntelligencePage() {
             {/* Opportunities List */}
             {opportunities.length === 0 ? (
               <div style={{ background: "#ffffff", padding: 36, textAlign: "center", borderRadius: 10, border: "1px solid #e2e8f0" }}>
-                <p style={{ margin: 0, color: "#64748b" }}>No opportunities match current filters.</p>
+                <p style={{ margin: 0, color: "#64748b" }}>
+                  No opportunities match current filters. New signals are scored automatically as news is ingested — trigger a source crawl from Source Management or run a webhook signal.
+                </p>
               </div>
             ) : (
               opportunities.map((opp) => (

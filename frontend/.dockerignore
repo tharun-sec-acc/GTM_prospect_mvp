@@ -1,5 +1,12 @@
 node_modules
 .next
-*.tsbuildinfo
+.tools
+tests
 test-results
 playwright-report
+*.tsbuildinfo
+playwright.config.ts
+.env
+.env.*
+Dockerfile
+.dockerignore

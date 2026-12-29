@@ -116,7 +116,7 @@ export default function IntelligenceReport({
   const whatChanged = report?.what_changed || [];
 
   function formatIndustryList(industry: any): string {
-    if (!industry) return "Industrial Operations";
+    if (!industry) return "Not disclosed";
     if (Array.isArray(industry)) {
       return industry
         .map(item => String(item).replace(/([a-z0-9&])([A-Z])/g, "$1 $2").trim())
@@ -217,12 +217,14 @@ export default function IntelligenceReport({
               SOLWER GTM EXECUTIVE BRIEFING
             </span>
             <h2>{onePage?.company_name || "Target Enterprise"}</h2>
-            <p>{onePage?.domain} · {formatIndustryList(onePage?.overview?.industry)} · Headquarters: {onePage?.overview?.headquarters || "India"}</p>
+            <p>{onePage?.domain} · {formatIndustryList(onePage?.overview?.industry)} · Headquarters: {onePage?.overview?.headquarters || "Not disclosed"}</p>
           </div>
           <div className="brief-actions">
-            <span className="badge" style={{ background: "#ecfdf5", color: "#065f46", fontWeight: 700, padding: "8px 14px", fontSize: "13px" }}>
-              Grounding: {onePage?.confidence?.evidence_grounding_score ?? 100}% verified evidence
-            </span>
+            {typeof onePage?.confidence?.evidence_grounding_score === "number" && (
+              <span className="badge" style={{ background: "#ecfdf5", color: "#065f46", fontWeight: 700, padding: "8px 14px", fontSize: "13px" }}>
+                Grounding: {onePage.confidence.evidence_grounding_score}% of findings quote-verified
+              </span>
+            )}
           </div>
         </div>
 
@@ -230,14 +232,14 @@ export default function IntelligenceReport({
         <div className="brief-grid">
           <div className="brief-card">
             <h4>Company Business Profile</h4>
-            <p>{onePage?.overview?.summary || report?.summary || "Operating footprint and enterprise business profile synthesized from official public sources."}</p>
+            <p>{onePage?.overview?.summary || report?.summary || "No evidenced company profile was extracted from the retrieved sources."}</p>
           </div>
           <div className="brief-card">
             <h4>Scale & Footprint</h4>
-            <div className="brief-metric-val">{onePage?.business_scale?.revenue || "Filings Disclosed"}</div>
+            <div className="brief-metric-val">{onePage?.business_scale?.revenue || "Not disclosed"}</div>
             <p style={{ fontSize: "13px", color: "#64748b", marginBottom: "8px" }}>Annual Reported Revenue</p>
-            <p><strong>Fleet:</strong> {onePage?.business_scale?.fleet_scale ? String(onePage.business_scale.fleet_scale).replace(/^[a-z_]+:\s*/i, "") : "Commercial fleet and dispatch networks."}</p>
-            <p style={{ marginTop: "4px" }}><strong>Facilities:</strong> {onePage?.business_scale?.facilities ? String(onePage.business_scale.facilities).replace(/^[a-z_]+:\s*/i, "") : "Manufacturing and distribution depots."}</p>
+            <p><strong>Fleet:</strong> {onePage?.business_scale?.fleet_scale ? String(onePage.business_scale.fleet_scale).replace(/^[a-z_]+:\s*/i, "") : "Not disclosed"}</p>
+            <p style={{ marginTop: "4px" }}><strong>Facilities:</strong> {onePage?.business_scale?.facilities ? String(onePage.business_scale.facilities).replace(/^[a-z_]+:\s*/i, "") : "Not disclosed"}</p>
           </div>
           <div className="brief-card">
             <h4>Recent Developments</h4>
@@ -248,7 +250,7 @@ export default function IntelligenceReport({
                 ))}
               </ul>
             ) : (
-              <p style={{ color: "#64748b" }}>Recent commercial announcements and expansion notices tracked via news feeds.</p>
+              <p style={{ color: "#64748b" }}>No dated developments were captured from the retrieved sources.</p>
             )}
           </div>
         </div>
@@ -304,42 +306,42 @@ export default function IntelligenceReport({
           {/* Business Model */}
           <div className="brief-card">
             <h4 style={{ color: "var(--red)" }}>1. Business Model & Value Chain</h4>
-            <p style={{ marginBottom: "8px" }}><strong>Core Offering:</strong> {analysis?.business_model?.what_it_sells || "Commercial and industrial operations."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Customer Segments:</strong> {analysis?.business_model?.customer_segments || "Enterprise accounts and channel partners."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Industries Served:</strong> {analysis?.business_model?.industries_served || "Automotive, logistics, manufacturing."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Divisions:</strong> {Array.isArray(analysis?.business_model?.key_business_divisions) ? analysis.business_model.key_business_divisions.join(", ") : "Corporate divisions"}</p>
-            <p style={{ margin: 0 }}><strong>Geographic Presence:</strong> {analysis?.business_model?.geographic_presence || "Nationwide and regional network."}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Core Offering:</strong> {analysis?.business_model?.what_it_sells || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Customer Segments:</strong> {analysis?.business_model?.customer_segments || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Industries Served:</strong> {analysis?.business_model?.industries_served || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Divisions:</strong> {Array.isArray(analysis?.business_model?.key_business_divisions) && analysis.business_model.key_business_divisions.length ? analysis.business_model.key_business_divisions.join(", ") : "Not disclosed"}</p>
+            <p style={{ margin: 0 }}><strong>Geographic Presence:</strong> {analysis?.business_model?.geographic_presence || "Not disclosed"}</p>
           </div>
 
           {/* Financial & Growth Analysis */}
           <div className="brief-card">
             <h4 style={{ color: "var(--red)" }}>2. Financial & Growth Analysis</h4>
-            <p style={{ marginBottom: "8px" }}><strong>Revenue Disclosures:</strong> {analysis?.financial_analysis?.revenue_summary || "From statutory filings."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Profitability Trend:</strong> {analysis?.financial_analysis?.profitability_trend || "Aligned with operational efficiency."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Capital Expenditures:</strong> {analysis?.financial_analysis?.capital_expenditures || "Reported in statutory filings."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Growth Trajectory:</strong> {analysis?.financial_analysis?.growth_trajectory || "Stable operating base."}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Revenue Disclosures:</strong> {analysis?.financial_analysis?.revenue_summary || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Profitability Trend:</strong> {analysis?.financial_analysis?.profitability_trend || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Capital Expenditures:</strong> {analysis?.financial_analysis?.capital_expenditures || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Growth Trajectory:</strong> {analysis?.financial_analysis?.growth_trajectory || "Not disclosed"}</p>
             <p style={{ margin: 0 }}>
-              <strong>Financial Rating:</strong> <span className="badge" style={{ background: "#e0f2fe", color: "#0369a1", fontWeight: 700 }}>{analysis?.financial_analysis?.financial_health_rating || "Solid Operating Base"}</span>
+              <strong>Financial Rating:</strong> <span className="badge" style={{ background: "#e0f2fe", color: "#0369a1", fontWeight: 700 }}>{analysis?.financial_analysis?.financial_health_rating || "Not disclosed"}</span>
             </p>
           </div>
 
           {/* Operational Complexity */}
           <div className="brief-card">
             <h4 style={{ color: "var(--red)" }}>3. Operational Footprint & Complexity</h4>
-            <p style={{ marginBottom: "8px" }}><strong>Manufacturing Footprint:</strong> {analysis?.operational_analysis?.manufacturing_footprint || "Industrial and regional facilities."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Fleet & Logistics:</strong> {analysis?.operational_analysis?.fleet_and_logistics_scale || "Commercial fleets and transit networks."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Warehousing Network:</strong> {analysis?.operational_analysis?.warehousing_network || "Multi-location depots and hubs."}</p>
-            <p style={{ margin: 0 }}><strong>Complexity Level:</strong> <span className="badge" style={{ background: "#fef3c7", color: "#92400e", fontWeight: 700 }}>{analysis?.operational_analysis?.operational_complexity_level || "Multi-Site Enterprise"}</span></p>
+            <p style={{ marginBottom: "8px" }}><strong>Manufacturing Footprint:</strong> {analysis?.operational_analysis?.manufacturing_footprint || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Fleet & Logistics:</strong> {analysis?.operational_analysis?.fleet_and_logistics_scale || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Warehousing Network:</strong> {analysis?.operational_analysis?.warehousing_network || "Not disclosed"}</p>
+            <p style={{ margin: 0 }}><strong>Complexity Level:</strong> <span className="badge" style={{ background: "#fef3c7", color: "#92400e", fontWeight: 700 }}>{analysis?.operational_analysis?.operational_complexity_level || "Not disclosed"}</span></p>
           </div>
 
           {/* Technology Maturity */}
           <div className="brief-card">
             <h4 style={{ color: "var(--red)" }}>4. Technology & Digital Maturity</h4>
-            <p style={{ marginBottom: "8px" }}><strong>ERP & Core Systems:</strong> {analysis?.technology_maturity?.erp_systems_identified || "Enterprise systems and tracking software."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Cloud & Digital Adoption:</strong> {analysis?.technology_maturity?.cloud_and_digital_adoption || "Cloud and digital workflows."}</p>
-            <p style={{ marginBottom: "8px" }}><strong>Automation & IoT:</strong> {analysis?.technology_maturity?.telematics_or_iot || "Telematics, GPS, and sensor automation."}</p>
+            <p style={{ marginBottom: "8px" }}><strong>ERP & Core Systems:</strong> {analysis?.technology_maturity?.erp_systems_identified || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Cloud & Digital Adoption:</strong> {analysis?.technology_maturity?.cloud_and_digital_adoption || "Not disclosed"}</p>
+            <p style={{ marginBottom: "8px" }}><strong>Automation & IoT:</strong> {analysis?.technology_maturity?.telematics_or_iot || "Not disclosed"}</p>
             <p style={{ margin: 0 }}>
-              <strong>Maturity Stage:</strong> <span className="badge" style={{ background: "#dcfce7", color: "#166534", fontWeight: 700 }}>{analysis?.technology_maturity?.maturity_stage || "Developing"}</span>
+              <strong>Maturity Stage:</strong> <span className="badge" style={{ background: "#dcfce7", color: "#166534", fontWeight: 700 }}>{analysis?.technology_maturity?.maturity_stage || "Not disclosed"}</span>
             </p>
           </div>
         </div>
@@ -351,36 +353,32 @@ export default function IntelligenceReport({
           <div className="swot-card swot-strengths">
             <h4 style={{ color: "#166534" }}>🟢 Strengths</h4>
             <ul>
-              {(analysis?.swot_analysis?.strengths || [
-                "Established multi-facility network and customer base.",
-                "Proven regional presence with specialized operational capabilities.",
+              {(analysis?.swot_analysis?.strengths?.length ? analysis.swot_analysis.strengths : [
+                "No evidenced strengths were extracted from the retrieved sources.",
               ]).map((item: string, idx: number) => <li key={idx}>{item}</li>)}
             </ul>
           </div>
           <div className="swot-card swot-weaknesses">
             <h4 style={{ color: "#991b1b" }}>🔴 Weaknesses & Gaps</h4>
             <ul>
-              {(analysis?.swot_analysis?.weaknesses || [
-                "Manual paper or fragmented inspection and checklist audits.",
-                "Opportunity to lower high freight and cross-dock turnaround costs.",
+              {(analysis?.swot_analysis?.weaknesses?.length ? analysis.swot_analysis.weaknesses : [
+                "No evidenced weaknesses were extracted from the retrieved sources.",
               ]).map((item: string, idx: number) => <li key={idx}>{item}</li>)}
             </ul>
           </div>
           <div className="swot-card swot-opportunities">
             <h4 style={{ color: "#1e40af" }}>🔵 Strategic Opportunities</h4>
             <ul>
-              {(analysis?.swot_analysis?.opportunities || [
-                "Adoption of integrated manufacturing (IM) to optimize shop-floor OEE.",
-                "Transport & Warehouse Management (TWMS) to achieve 20-30% freight savings.",
+              {(analysis?.swot_analysis?.opportunities?.length ? analysis.swot_analysis.opportunities : [
+                "No evidenced opportunities were extracted from the retrieved sources.",
               ]).map((item: string, idx: number) => <li key={idx}>{item}</li>)}
             </ul>
           </div>
           <div className="swot-card swot-threats">
             <h4 style={{ color: "#854d0e" }}>🟡 Threats & External Risks</h4>
             <ul>
-              {(analysis?.swot_analysis?.threats || [
-                "Rising fuel and operational transport costs across distribution channels.",
-                "Strict compliance and downtime audits across commercial fleet operations.",
+              {(analysis?.swot_analysis?.threats?.length ? analysis.swot_analysis.threats : [
+                "No evidenced threats were extracted from the retrieved sources.",
               ]).map((item: string, idx: number) => <li key={idx}>{item}</li>)}
             </ul>
           </div>
