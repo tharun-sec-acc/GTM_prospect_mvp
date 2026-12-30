@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import DirectOutreachPanel from "./direct-outreach-panel";
 import LeadConversationWorkspace from "./lead-conversation-workspace";
+import OutreachBulkSection from "./outreach-bulk-section";
+import OutreachTemplatesPanel from "./outreach-templates-panel";
 import RecipientPicker from "./recipient-picker";
 import ResearchFactPicker from "./research-fact-picker";
 import UiIcon from "./ui-icon";
@@ -691,57 +693,18 @@ function InboundMailAnalyticsCard({
     : "Connected (polling every 60s)";
 
   return (
-    <div className="inbound-analytics-card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
         <div>
-          <span className="feature-label">
-            <UiIcon name="mail" size={16} /> AI-POWERED SALES ENGAGEMENT &amp; LEAD CONVERSATION WORKSPACE
-          </span>
-          <h3 style={{ margin: "4px 0 0", fontSize: "20px" }}>
-            Connected Mailbox: <span style={{ color: "var(--red)" }}>{analytics?.mailbox_address || "tharunjs012003@gmail.com"}</span>
-          </h3>
-          <p style={{ margin: "4px 0 0", color: "#64748b", fontSize: "13px" }}>
+          <span style={{ fontSize: "13px", color: "#64748b" }}>
             <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: "#16a34a", marginRight: "6px" }} />
-            Connected · Last checked {lastSyncStr}
-          </p>
+            Connected Mailbox: <strong style={{ color: "var(--red)" }}>{analytics?.mailbox_address || "tharunjs012003@gmail.com"}</strong> · Last checked {lastSyncStr}
+          </span>
         </div>
 
         <button className="secondary" disabled={syncing || busy} onClick={onSync} style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
           <UiIcon name="spark" size={16} /> {syncing ? "Syncing Gmail..." : "Sync / Check Inbox Now"}
         </button>
-      </div>
-
-      <div className="inbound-stat-grid">
-        <div className="inbound-stat-box">
-          <strong>{analytics?.total_sent ?? 0}</strong>
-          <span>Outreach Sent</span>
-        </div>
-        <div className="inbound-stat-box">
-          <strong>{analytics?.total_matched_replies ?? (analytics?.recent_received?.length ?? 0)}</strong>
-          <span>Sales Replies</span>
-        </div>
-        <div className="inbound-stat-box">
-          <strong>{analytics?.reply_rate_percent ?? 0}%</strong>
-          <span>Reply Rate</span>
-        </div>
-        <div className="inbound-stat-box featured">
-          <strong>{(analytics?.classification_counts?.meeting_requested ?? 0) + (analytics?.classification_counts?.demo_requested ?? 0)}</strong>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-            <UiIcon name="calendar" size={13} /> Meetings &amp; Demos
-          </span>
-        </div>
-        <div className="inbound-stat-box">
-          <strong>{analytics?.classification_counts?.interested ?? 0}</strong>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-            <UiIcon name="fire" size={13} /> High Interest
-          </span>
-        </div>
-        <div className="inbound-stat-box" style={{ background: "#f8fafc" }}>
-          <strong>{(analytics?.classification_counts?.hard_bounce ?? 0) + (analytics?.classification_counts?.bounce_review ?? 0)}</strong>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-            <UiIcon name="shield" size={13} /> Filtered Bounces
-          </span>
-        </div>
       </div>
 
       {/* 3-Panel Lead Conversation Workspace */}
@@ -989,6 +952,21 @@ export default function OutreachWorkspace({
     "Hi, thank you for reaching out. We would be interested in learning more about Solwer TWMS. Can we schedule a meeting next week?"
   );
   const [simType, setSimType] = useState("meeting_requested");
+  const [openSections, setOpenSections] = useState<{
+    bulk: boolean;
+    conversations: boolean;
+    templates: boolean;
+    tasks: boolean;
+  }>({
+    bulk: true,
+    conversations: true,
+    templates: true,
+    tasks: true,
+  });
+
+  const toggleSection = (key: "bulk" | "conversations" | "templates" | "tasks") => {
+    setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const refresh = useCallback(async () => {
     const [
@@ -1103,20 +1081,32 @@ export default function OutreachWorkspace({
     );
   }
 
+  const openTasks = tasks.filter(task => task.status === "open");
+
   return (
     <div className="outreach-workspace">
-      {!fixedLeadId && (
-        <header>
-          <div>
-            <p className="eyebrow">SOLWER GTM / SALES INTELLIGENCE</p>
-            <h1>Outreach &amp; Follow-Up Automation</h1>
-            <p>Targeted sales engagement and prospect follow-ups. Grounded in verified company intelligence.</p>
-          </div>
+      <header style={{ alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+        <div>
+          <p className="eyebrow">SOLWER GTM / OUTREACH</p>
+          <h1>Outreach &amp; Follow-Up Hub</h1>
+          <p>
+            Send personalized bulk outreach, click any conversation to inspect sent mails and replies, and edit your 4-step product templates.
+          </p>
+        </div>
+        <div className="actions" style={{ margin: 0 }}>
+          <button
+            type="button"
+            className="secondary"
+            disabled={syncingInbox || busy}
+            onClick={syncInbox}
+          >
+            <UiIcon name="refresh" size={15} /> {syncingInbox ? "Syncing Inbox..." : "Sync Inbox Now"}
+          </button>
           <Link className="button-link secondary" href="/">
             <UiIcon name="companies" size={16} /> Company workspace
           </Link>
-        </header>
-      )}
+        </div>
+      </header>
 
       {error && (
         <div role="alert" className="alert" style={{ background: "#fef2f2", color: "#991b1b", borderColor: "#fecaca" }}>
@@ -1130,488 +1120,113 @@ export default function OutreachWorkspace({
         </div>
       )}
 
-      <ol className="workflow-steps">
-        <li><strong>1. Select Outreach Target</strong> — Choose target company and contacts</li>
-        <li><strong>2. Add Recipients</strong> — Drafts are automatically populated with Solwer TWMS copy</li>
-        <li><strong>3. Review &amp; Edit</strong> — Attach collaterals, customize with Bedrock AI, and approve</li>
-        <li><strong>4. Send Email Now</strong> — Dispatch cold outreach directly from connected mailbox</li>
-        <li><strong>5. Inbound Tracking</strong> — Automated reply tracking, sentiment categorization, and calendar sync</li>
-      </ol>
-
-      {!fixedLeadId && (
-        <div className="stats">
-          <div>
-            <strong>{messages.filter(m => m.due_at && ["draft", "approved"].includes(m.status)).length}</strong>
-            <span>Scheduled follow-ups</span>
-          </div>
-          <div>
-            <strong>{mailboxAnalytics?.total_sent ?? messages.filter(m => m.status === "sent").length}</strong>
-            <span>Sent outreach emails</span>
-          </div>
-          <div>
-            <strong>{mailboxAnalytics?.total_received ?? detail?.enrollments.filter(item => item.reply_blocked).length ?? 0}</strong>
-            <span>Inbound replies caught</span>
-          </div>
-          <div>
-            <strong>{tasks.filter(t => t.status === "open").length}</strong>
-            <span>Open meeting tasks</span>
-          </div>
+      {/* Summary KPI Row */}
+      <div className="stats overview-stats-grid" style={{ marginTop: 18 }}>
+        <div>
+          <strong>{mailboxAnalytics?.total_sent ?? messages.filter(m => m.status === "sent").length}</strong>
+          <span>Outreach sent</span>
         </div>
-      )}
+        <div>
+          <strong>{mailboxAnalytics?.total_matched_replies ?? mailboxAnalytics?.total_received ?? 0}</strong>
+          <span>Sales replies caught</span>
+        </div>
+        <div>
+          <strong>{mailboxAnalytics?.reply_rate_percent ?? 0}%</strong>
+          <span>Reply rate</span>
+        </div>
+        <div>
+          <strong>
+            {(mailboxAnalytics?.classification_counts?.meeting_requested ?? 0) +
+              (mailboxAnalytics?.classification_counts?.demo_requested ?? 0)}
+          </strong>
+          <span>Meetings &amp; demos</span>
+        </div>
+      </div>
 
-      {/* Campaign creation removed for now per user instruction */}
-
-      {/* Section: Active Campaigns */}
+      {/* Section 1: Bulk Outreach */}
       <section>
-        <div className="section-title">
-          <div>
-            <h2>Campaigns</h2>
-            <p>Each recipient receives an independent, 1-on-1 personalized email thread.</p>
+        <div className="section-title" style={{ marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span className="status-pill ai">1 · BULK OUTREACH</span>
+            <h2 style={{ margin: 0, fontSize: 20 }}>Bulk Mail &amp; Contact Selection</h2>
           </div>
         </div>
-
-        {campaigns.length === 0 ? (
-          <p>No campaigns yet.</p>
-        ) : (
-          <div className="list">
-            {campaigns.map(campaign => (
-              <button
-                key={campaign.id}
-                className={`list-item ${selected === campaign.id ? "selected" : ""}`}
-                disabled={busy}
-                onClick={() => {
-                  setSelected(campaign.id);
-                  setDetail(null);
-                }}
-              >
-                <div>
-                  <strong style={{ fontSize: "15px", color: "#0f172a" }}>{campaign.name}</strong>
-                  <small style={{ color: "#64748b", display: "block" }}>
-                    Mode: {campaign.mode} · Delays: {campaign.delays.join(", ")} days
-                  </small>
-                </div>
-                <span className={`status-pill ${campaign.status === "active" ? "positive" : "neutral"}`}>
-                  {campaign.status.toUpperCase()}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {detail && (
-          <div style={{ marginTop: "24px" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
-                borderBottom: "1px solid var(--border)",
-                paddingBottom: "16px",
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0, fontSize: "20px" }}>{detail.name}</h3>
-                <p style={{ margin: "4px 0 0", color: "#64748b" }}>
-                  Mode: {detail.mode} · Delays: {detail.delays.join(", ") || "none"} days after previous
-                </p>
-              </div>
-              <div className="actions" style={{ margin: 0 }}>
-                {detail.status !== "active" ? (
-                  <button disabled={busy} onClick={() => act(() => request(`/campaigns/${detail.id}/activate`, "POST"))}>
-                    <UiIcon name="check" size={16} /> Activate campaign
-                  </button>
-                ) : (
-                  <button
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => act(() => request(`/campaigns/${detail.id}/pause`, "POST"))}
-                  >
-                    Pause campaign
-                  </button>
-                )}
-
-                {detail.mode === "automatic" &&
-                  detail.delays.length > 0 &&
-                  (!fixedLeadId || enrollments.length === detail.enrollments.length) && (
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() =>
-                        act(() =>
-                          request(`/campaigns/${detail.id}/approve-sequence`, "POST", {
-                            messages: detail.enrollments
-                              .flatMap(item => item.messages)
-                              .filter(
-                                message =>
-                                  !message.manual_reply &&
-                                  message.step_number > 0 &&
-                                  ["draft", "approved", "failed"].includes(message.status)
-                              )
-                              .map(message => ({ id: message.id, subject: message.subject, body: message.body })),
-                          })
-                        )
-                      }
-                    >
-                      Approve entire follow-up sequence
-                    </button>
-                  )}
-              </div>
-            </div>
-
-            {/* Recipient Picker: Always visible so users can select contacts and enroll recipients anytime */}
-            <RecipientPicker
-              campaignId={detail.id}
-              leads={leads}
-              fixedLeadId={fixedLeadId}
-              contactVersion={contactVersion}
-              enrolledEmails={detail.enrollments.map(item => item.recipient)}
-              busy={busy}
-              act={act}
-              onAdded={count =>
-                setNotice(`${count} recipient(s) enrolled! Drafts automatically populated with Leads <> DENSO Solwer TWMS copy.`)
-              }
-            />
-
-            {/* AI Customization & Grounding Section */}
-            <div className="detail" style={{ margin: "24px 0", borderLeft: "4px solid var(--red)" }}>
-              <div className="section-title">
-                <div>
-                  <span className="feature-label">
-                    <UiIcon name="spark" size={16} /> BEDROCK AI DRAFT GENERATOR & PROMPT GROUNDING
-                  </span>
-                  <h3 style={{ marginTop: "4px" }}>leads &lt;&gt; DENSO Solwer TWMS Outreach System</h3>
-                </div>
-                <span className="status-pill ai">
-                  {bedrock?.model_id?.includes("claude") ? "CLAUDE 3.5 SONNET ACTIVE" : "AI ENGINE READY"}
-                </span>
-              </div>
-
-              <p style={{ color: "#475569" }}>
-                Model: <strong>{bedrock?.model_id || "us.anthropic.claude-3-5-sonnet-20241022-v2:0"}</strong> · Region:{" "}
-                <strong>{bedrock?.region || "us-east-1"}</strong>
-              </p>
-
-              <label>
-                Approved campaign context, ICP criteria & talking points
-                <textarea
-                  value={context}
-                  rows={4}
-                  placeholder="Paste specific value proposition, pain point, or custom talking points. Drafts are automatically pre-populated."
-                  onChange={event => setContext(event.target.value)}
-                />
-              </label>
-
-              {!fixedLeadId && campaignLeadIds.length > 1 && (
-                <label>
-                  Select company to inspect cited evidence
-                  <select value={researchLeadId} onChange={event => setResearchCompany(event.target.value)}>
-                    <option value="">Choose a company</option>
-                    {campaignLeadIds.map(id => (
-                      <option key={id} value={id}>
-                        {leads.find(item => item.id === id)?.company_name || id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              {researchLeadId && (
-                <ResearchFactPicker
-                  key={researchLeadId}
-                  leadId={researchLeadId}
-                  selected={researchFacts[researchLeadId] || []}
-                  onChange={ids => setResearchFacts(current => ({ ...current, [researchLeadId]: ids }))}
-                />
-              )}
-
-              {enrollments.length > 0 && (
-                <div style={{ marginTop: "16px", display: "flex", gap: "10px", alignItems: "center" }}>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      act(async () => {
-                        for (const enrollment of enrollments) {
-                          await request(`/enrollments/${enrollment.id}/generate`, "POST", {
-                            context,
-                            inference_profile_id: profileId || null,
-                            research_fact_ids: researchFacts[enrollment.lead_id] || [],
-                          });
-                        }
-                        setNotice(`Drafts customized with Bedrock AI for all ${enrollments.length} recipients!`);
-                      });
-                    }}
-                  >
-                    <UiIcon name="spark" size={16} />{" "}
-                    {busy ? "Customizing drafts..." : `Regenerate/Refine with AI for all ${enrollments.length} recipients`}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Recipients List & Threads */}
-            <h3 style={{ fontSize: "20px", marginTop: "32px", marginBottom: "16px" }}>
-              Campaign Recipients ({enrollments.length})
-            </h3>
-
-            {enrollments.length === 0 && (
-              <p style={{ color: "#64748b" }}>Select contacts in the section above to enroll them into this campaign.</p>
-            )}
-
-            {enrollments.map(enrollment => {
-              const orderedMessages = [...enrollment.messages].sort((a, b) => a.step_number - b.step_number);
-              const masterDraft = orderedMessages.find(m => m.step_number === 0 && !m.manual_reply);
-              const followUps = orderedMessages.filter(m => m.step_number > 0 && !m.manual_reply);
-              const hasMeetingReply = enrollment.replies.some(
-                r => r.classification === "meeting_requested" || r.classification === "interested"
-              );
-
-              return (
-                <details className="recipient-thread" key={enrollment.id} open={true}>
-                  <summary>
-                    <strong>{enrollment.contact_name || enrollment.recipient}</strong> · {enrollment.company_name} ·
-                    <span
-                      className={`status-pill ${
-                        enrollment.status === "active"
-                          ? "positive"
-                          : enrollment.reply_blocked
-                          ? "attention"
-                          : "neutral"
-                      }`}
-                      style={{ marginLeft: "8px" }}
-                    >
-                      {enrollment.reply_blocked ? "REPLY RECEIVED" : enrollment.status.toUpperCase()}
-                    </span>
-                  </summary>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: "12px",
-                      margin: "16px 0",
-                      borderBottom: "1px solid var(--border)",
-                      paddingBottom: "12px",
-                    }}
-                  >
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: "16px" }}>
-                        {enrollment.company_name}
-                        {enrollment.contact_name ? ` · ${enrollment.contact_name}` : ""}
-                      </h4>
-                      <small style={{ color: "#64748b" }}>Target email: {enrollment.recipient}</small>
-                    </div>
-                    <div className="actions" style={{ margin: 0 }}>
-                      <button
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() => {
-                          act(async () => {
-                            await request(`/enrollments/${enrollment.id}/generate`, "POST", {
-                              context,
-                              inference_profile_id: profileId || null,
-                              research_fact_ids: researchFacts[enrollment.lead_id] || [],
-                            });
-                            setNotice(`Drafts customized for ${enrollment.recipient}. Review below.`);
-                          });
-                        }}
-                      >
-                        <UiIcon name="spark" size={15} /> Regenerate with AI
-                      </button>
-                      {enrollment.status === "active" ? (
-                        <button
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() => act(() => request(`/enrollments/${enrollment.id}/stop`, "POST"))}
-                        >
-                          Stop recipient
-                        </button>
-                      ) : (
-                        <button
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() => act(() => request(`/enrollments/${enrollment.id}/resume`, "POST"))}
-                        >
-                          Resume recipient
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Inbound Meeting Alert Banner */}
-                  {hasMeetingReply && (
-                    <div className="meeting-alert-card">
-                      <div className="meeting-alert-icon">
-                        <UiIcon name="calendar" size={24} />
-                      </div>
-                      <div className="meeting-alert-content">
-                        <h4>Meeting Requested by Prospect!</h4>
-                        <p>
-                          The prospect responded positively to your outreach. Automatic follow-up emails have been paused to protect
-                          relationship credibility.
-                        </p>
-                        <Link className="button-link" href="/meetings">
-                          Open Calendar &amp; Meeting Organizer <UiIcon name="arrow" size={16} />
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-
-                  {enrollment.reply_blocked && !hasMeetingReply && (
-                    <div className="reply-paused-banner">
-                      <UiIcon name="link" size={16} />
-                      <span>Automatic follow-ups paused: Inbound reply received from prospect.</span>
-                    </div>
-                  )}
-
-                  {/* Step 0: Featured Master Draft Card on Top */}
-                  {masterDraft && (
-                    <MasterDraftEditor
-                      message={masterDraft}
-                      companyName={enrollment.company_name}
-                      contactName={enrollment.contact_name}
-                      busy={busy}
-                      act={act}
-                      onSendSuccess={() =>
-                        setNotice(`Cold outreach email dispatched to ${enrollment.recipient}! Follow-up #1 scheduled.`)
-                      }
-                    />
-                  )}
-
-                  {/* Subsequent Follow-up Steps Timeline */}
-                  {followUps.length > 0 && (
-                    <div style={{ marginTop: "24px" }}>
-                      <h4 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "16px" }}>
-                        <UiIcon name="clock" size={18} /> Subsequent Follow-up Sequence ({followUps.length} steps)
-                      </h4>
-                      <div className="sequence-timeline">
-                        {followUps.map((msg, idx) => (
-                          <FollowUpStepEditor
-                            key={msg.id}
-                            message={msg}
-                            companyName={enrollment.company_name}
-                            contactName={enrollment.contact_name}
-                            delayDays={detail.delays[idx]}
-                            busy={busy}
-                            act={act}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Inbound Conversations & Prospect Replies */}
-                  <div style={{ marginTop: "28px", borderTop: "1px solid var(--border)", paddingTop: "18px" }}>
-                    <h4 style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "16px" }}>
-                      <UiIcon name="mail" size={18} /> Inbound Conversation &amp; Reply Detection
-                    </h4>
-
-                    {enrollment.replies.length === 0 ? (
-                      <p style={{ color: "#64748b", fontSize: "14px" }}>No replies received from this recipient yet.</p>
-                    ) : (
-                      enrollment.replies.map(reply => <ReplyCard key={reply.id} reply={reply} busy={busy} act={act} />)
-                    )}
-
-                    {/* Simulation Sandbox for Inbound Replies */}
-                    <div className="simulate-reply-box">
-                      <details>
-                        <summary style={{ fontWeight: 600, color: "#475569" }}>
-                          🧪 Test Inbound Reply Simulation (Local Pilot Testing)
-                        </summary>
-                        <p style={{ fontSize: "13px", color: "#64748b", margin: "8px 0" }}>
-                          Simulate how the system catches incoming prospect emails, parses intent with Bedrock, halts follow-ups, and logs calendar tasks.
-                        </p>
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "12px", marginTop: "10px" }}>
-                          <label>
-                            Response Intent
-                            <select
-                              value={simType}
-                              onChange={e => {
-                                setSimType(e.target.value);
-                                if (e.target.value === "meeting_requested") {
-                                  setSimBody(
-                                    "Hi, thank you for reaching out. We would be interested in learning more about Solwer TWMS. Can we schedule a meeting next week?"
-                                  );
-                                } else if (e.target.value === "interested") {
-                                  setSimBody("Thanks for reaching out! Could you send over a spec sheet or deck on Solwer?");
-                                } else {
-                                  setSimBody("Not interested at this time, please remove me.");
-                                }
-                              }}
-                            >
-                              <option value="meeting_requested">Meeting Requested</option>
-                              <option value="interested">Interested / Info Request</option>
-                              <option value="not_interested">Not Interested</option>
-                            </select>
-                          </label>
-                          <label>
-                            Simulated Prospect Message
-                            <input value={simBody} onChange={e => setSimBody(e.target.value)} />
-                          </label>
-                        </div>
-                        <div style={{ marginTop: "12px" }}>
-                          <button
-                            className="secondary"
-                            disabled={busy}
-                            onClick={() =>
-                              act(async () => {
-                                await request(`/enrollments/${enrollment.id}/simulate-reply`, "POST", {
-                                  body: simBody,
-                                  classification: simType,
-                                });
-                                setNotice(`Inbound reply received from ${enrollment.recipient}! Sequence halted, task created.`);
-                              })
-                            }
-                          >
-                            Simulate Incoming Reply
-                          </button>
-                        </div>
-                      </details>
-                    </div>
-                  </div>
-                </details>
-              );
-            })}
-          </div>
-        )}
+        <OutreachBulkSection onSentSuccess={() => void refresh()} />
       </section>
 
-      {/* Section: Dedicated Inbound Mail Tracking & Received Mail Analytics */}
-      {!fixedLeadId && (
-        <section>
-          <InboundMailAnalyticsCard
-            analytics={mailboxAnalytics}
-            mailbox={mailbox}
-            syncing={syncingInbox}
-            onSync={syncInbox}
-            busy={busy}
-            act={act}
-          />
-        </section>
-      )}
-
-      {/* Section: Open Sales Tasks */}
-      {!fixedLeadId && (
-        <section>
-          <div className="section-title">
-            <div>
-              <h2>Sales Tasks &amp; Meeting Coordination</h2>
-              <p>Actions triggered by inbound replies or positive prospect engagement.</p>
-            </div>
-            <Link className="button-link secondary" href="/meetings">
-              <UiIcon name="calendar" size={16} /> Calendar Availability
-            </Link>
+      {/* Section 2: Sent Mails & Prospect Replies (Accordion — click any row to open/close) */}
+      <section>
+        <div className="section-title" style={{ marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span className="status-pill positive">2 · SENT MAILS &amp; REPLIES</span>
+            <h2 style={{ margin: 0, fontSize: 20 }}>Conversations &amp; Reply Inspector</h2>
+            <span style={{ fontSize: 13, color: "#64748b" }}>
+              Click any outreach email to expand its sent mail, prospect reply, and quick reply box
+            </span>
           </div>
+        </div>
+        <InboundMailAnalyticsCard
+          analytics={mailboxAnalytics}
+          mailbox={mailbox}
+          syncing={syncingInbox}
+          onSync={syncInbox}
+          busy={busy}
+          act={act}
+        />
+      </section>
 
-          {tasks.filter(task => task.status === "open").length === 0 ? (
-            <p style={{ color: "#64748b" }}>No open meeting tasks at this time.</p>
-          ) : (
-            tasks
-              .filter(task => task.status === "open")
-              .map(task => (
+      {/* Section 3: Product Email Templates (4-Step Sequence per Product) */}
+      <section>
+        <div className="section-title" style={{ marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span className="status-pill neutral">3 · TEMPLATES</span>
+            <h2 style={{ margin: 0, fontSize: 20 }}>Product Sequence Templates (4 Steps)</h2>
+            <span style={{ fontSize: 13, color: "#64748b" }}>
+              Main Mail + 3 Follow-ups (1, 3, 5 days) per product
+            </span>
+          </div>
+        </div>
+        <OutreachTemplatesPanel />
+      </section>
+
+      {/* Section 4: Open Sales Tasks (shown when tasks exist) */}
+      {openTasks.length > 0 && (
+        <section>
+          <button
+            type="button"
+            onClick={() => toggleSection("tasks")}
+            aria-expanded={openSections.tasks}
+            style={{
+              width: "100%",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              background: "transparent",
+              border: "none",
+              padding: 0,
+              color: "#0f172a",
+              boxShadow: "none",
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span className="status-pill attention">4 · ACTION ITEMS</span>
+              <h2 style={{ margin: 0, fontSize: 20 }}>Sales Tasks &amp; Meeting Coordination ({openTasks.length})</h2>
+            </div>
+            <span style={{ fontSize: 13, fontWeight: 600, color: "#64748b" }}>
+              {openSections.tasks ? "▲ Collapse" : "▼ Open section"}
+            </span>
+          </button>
+
+          {openSections.tasks && (
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+                <Link className="button-link secondary" href="/meetings">
+                  <UiIcon name="calendar" size={16} /> Calendar Availability
+                </Link>
+              </div>
+              {openTasks.map(task => (
                 <div className="candidate" key={task.id}>
                   <div>
                     <strong style={{ fontSize: "15px", color: "#0f172a" }}>{task.title}</strong>
@@ -1621,7 +1236,8 @@ export default function OutreachWorkspace({
                     Mark completed
                   </button>
                 </div>
-              ))
+              ))}
+            </div>
           )}
         </section>
       )}

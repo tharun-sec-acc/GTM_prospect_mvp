@@ -174,6 +174,8 @@ export default function LeadConversationWorkspace({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
 
   // Counts
   const [counts, setCounts] = useState({ total: 0, sales_count: 0, followup_count: 0, positive_count: 0, automated_count: 0 });
@@ -195,6 +197,7 @@ export default function LeadConversationWorkspace({
   const replyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const initializedRef = useRef(false);
 
   // Fetch conversations
   const loadConversations = async (tab = categoryTab, q = search, showSpinner = true) => {
@@ -215,12 +218,11 @@ export default function LeadConversationWorkspace({
         automated_count: data.automated_count || 0,
       });
 
-      // Default selection
-      if (list.length > 0) {
-        if (!selectedId || !list.some(c => c.id === selectedId)) {
-          setSelectedId(list[0].id);
-        }
-      } else {
+      // Default selection only on initial load
+      if (list.length > 0 && !initializedRef.current) {
+        initializedRef.current = true;
+        setSelectedId(list[0].id);
+      } else if (list.length === 0) {
         setSelectedId(null);
       }
     } catch (err) {
@@ -238,6 +240,14 @@ export default function LeadConversationWorkspace({
     }, 8000);
     return () => clearInterval(interval);
   }, [categoryTab, search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [categoryTab, search]);
+
+  const totalPages = Math.max(1, Math.ceil(conversations.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedConversations = conversations.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const activeConversation = conversations.find(c => c.id === selectedId) || null;
 
@@ -489,7 +499,7 @@ export default function LeadConversationWorkspace({
             </div>
           )}
 
-          {conversations.map(conv => {
+          {paginatedConversations.map(conv => {
             const isSelected = conv.id === selectedId;
             const interest = conv.interest_level || "MEDIUM";
             const isPositive = ["VERY_HIGH", "HIGH"].includes(interest);
@@ -505,18 +515,25 @@ export default function LeadConversationWorkspace({
               <div
                 key={conv.id}
                 className={`conv-card-item ${isSelected ? "selected" : ""} ${conv.is_sales_conversation ? "is-sales" : "is-bounce"}`}
-                onClick={() => setSelectedId(conv.id)}
+                style={{ cursor: "pointer" }}
+                onClick={() => setSelectedId(isSelected ? null : conv.id)}
               >
                 <div className="conv-card-main-row">
                   <div className="conv-avatar">{initials}</div>
                   <div className="conv-card-head-info">
                     <div className="conv-card-top">
                       <span className="conv-card-company">{conv.company_name}</span>
-                      <span className="conv-card-time">{timeAgo(conv.last_message_at)}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span className="conv-card-time">{timeAgo(conv.last_message_at)}</span>
+                        <span style={{ fontSize: "11px", fontWeight: 700, color: isSelected ? "var(--red)" : "#64748b" }}>
+                          {isSelected ? "▲ Hide" : "▼ View"}
+                        </span>
+                      </div>
                     </div>
                     <div className="conv-card-contact">
                       <strong>{conv.contact_name}</strong>
                       {conv.contact_title && <span className="conv-card-role"> · {conv.contact_title}</span>}
+                      <span style={{ color: "#0284c7", fontSize: "12px", marginLeft: "6px" }}>{conv.recipient_email}</span>
                     </div>
                   </div>
                 </div>
@@ -531,201 +548,302 @@ export default function LeadConversationWorkspace({
                       <span>{interest} Intent</span>
                     </span>
                   )}
-                  {conv.intelligence?.recommended_action && (
-                    <span className="conv-card-rec-pill">
-                      <UiIcon name="target" size={10} />
-                      <span>Action Ready</span>
+                  <span className="conv-pill-static">
+                    {conv.sent_count} sent · {conv.reply_count} {conv.reply_count === 1 ? "reply" : "replies"}
+                  </span>
+                  {conv.reply_count > 0 && (
+                    <span className="status-pill positive" style={{ fontSize: "10px", padding: "2px 8px" }}>
+                      Auto Follow-ups Stopped
                     </span>
                   )}
                 </div>
 
-                <div className="conv-card-snippet">
-                  <span className="snippet-dir-icon">
-                    <UiIcon name={conv.last_message_direction === "inbound" ? "inbox" : "send"} size={11} />
-                  </span>
-                  <span className="snippet-text">{conv.last_message_snippet || "No messages yet"}</span>
-                </div>
+                {!isSelected && (
+                  <div className="conv-card-snippet">
+                    <span className="snippet-dir-icon">
+                      <UiIcon name={conv.last_message_direction === "inbound" ? "inbox" : "send"} size={11} />
+                    </span>
+                    <span className="snippet-text">{conv.last_message_snippet || "No messages yet"}</span>
+                  </div>
+                )}
+
+                {/* Accordion Expanded Body: Sent Mails, Prospect Replies & Quick Reply */}
+                {isSelected && activeConversation && activeConversation.id === conv.id && (
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    style={{
+                      marginTop: "14px",
+                      paddingTop: "14px",
+                      borderTop: "1px solid #e2e8f0",
+                      cursor: "default",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "14px",
+                    }}
+                  >
+                    {/* Compact AI / Context Summary */}
+                    {(activeConversation.intelligence?.message_summary || activeConversation.intelligence?.recommended_action) && (
+                      <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "10px 14px", fontSize: "13px" }}>
+                        {activeConversation.intelligence?.message_summary && (
+                          <p style={{ margin: 0, color: "#334155", lineHeight: 1.5 }}>
+                            <strong>AI Summary:</strong> {activeConversation.intelligence.message_summary}
+                          </p>
+                        )}
+                        {activeConversation.intelligence?.recommended_action && (
+                          <p style={{ margin: activeConversation.intelligence?.message_summary ? "4px 0 0" : 0, color: "#047857", fontWeight: 600, fontSize: "12px" }}>
+                            Recommended next action: {activeConversation.intelligence.recommended_action}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Email Thread & Replies */}
+                    <div>
+                      <div style={{ fontSize: "11px", fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>
+                        Email Thread &amp; Replies ({activeConversation.timeline.length})
+                      </div>
+                      {activeConversation.timeline.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>
+                          No emails or replies recorded in this thread yet.
+                        </p>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                          {activeConversation.timeline.map((msg) => {
+                            const isInbound = msg.type === "inbound";
+                            return (
+                              <div
+                                key={msg.id}
+                                style={{
+                                  background: "#ffffff",
+                                  border: `1px solid ${isInbound ? "#a7f3d0" : "#e2e8f0"}`,
+                                  borderLeft: `4px solid ${isInbound ? "#059669" : "#2563eb"}`,
+                                  borderRadius: "8px",
+                                  padding: "12px 14px",
+                                }}
+                              >
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "6px" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                                    <span className={`status-pill ${isInbound ? "positive" : "ai"}`} style={{ fontSize: "11px" }}>
+                                      {isInbound
+                                        ? "PROSPECT REPLY"
+                                        : msg.manual_reply
+                                        ? "SENT REPLY"
+                                        : msg.step_number === 0
+                                        ? "SENT · MAIN MAIL"
+                                        : msg.step_number != null
+                                        ? `SENT · FOLLOW-UP #${msg.step_number}`
+                                        : "SENT MAIL"}
+                                    </span>
+                                    <strong style={{ fontSize: "13px", color: "#0f172a" }}>
+                                      {isInbound ? (msg.sender || activeConversation.recipient_email) : (msg.sender || "You")}
+                                    </strong>
+                                    <span style={{ fontSize: "12px", color: "#64748b" }}>
+                                      → {isInbound ? (msg.recipient || "Connected Mailbox") : (msg.recipient || activeConversation.recipient_email)}
+                                    </span>
+                                  </div>
+                                  <span style={{ fontSize: "12px", color: "#64748b" }}>
+                                    {msg.timestamp ? new Date(msg.timestamp).toLocaleString() : ""}
+                                  </span>
+                                </div>
+
+                                {msg.subject && (
+                                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b", marginBottom: "6px" }}>
+                                    Subject: {msg.subject}
+                                  </div>
+                                )}
+
+                                <div style={{ background: isInbound ? "#f0fdf4" : "#f8fafc", padding: "10px 12px", borderRadius: "6px", border: "1px solid #e2e8f0" }}>
+                                  {renderFormattedBody(msg.body)}
+                                </div>
+
+                                {msg.attachments && msg.attachments.length > 0 && (
+                                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
+                                    {msg.attachments.map((att, idx) => (
+                                      <span key={idx} className="conv-attachment-chip">
+                                        <UiIcon name="file" size={12} /> {att}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Compact Quick Reply & Follow-up Status */}
+                    <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "12px", alignItems: "start" }}>
+                      <div className="conv-side-card" style={{ margin: 0 }}>
+                        <span className="side-card-title">QUICK REPLY</span>
+                        {replyError && <div className="callout error" style={{ margin: "6px 0", fontSize: "12px" }}>{replyError}</div>}
+                        {replyNotice && <div className="callout success" style={{ margin: "6px 0", fontSize: "12px" }}>{replyNotice}</div>}
+
+                        <input
+                          value={replySubject}
+                          onChange={e => setReplySubject(e.target.value)}
+                          placeholder="Subject line..."
+                          style={{ marginBottom: "8px", fontSize: "12px", width: "100%" }}
+                        />
+
+                        <div className="composer-toolbar" style={{ marginBottom: "8px" }}>
+                          <button type="button" className="toolbar-btn" onClick={() => applyReplyFormatting("**", "**")} title="Bold">
+                            <strong>B</strong>
+                          </button>
+                          <button type="button" className="toolbar-btn" onClick={() => applyReplyFormatting("*", "*")} title="Italic">
+                            <em>I</em>
+                          </button>
+                          <button type="button" className="toolbar-btn" onClick={() => applyReplyFormatting("\n• ", "")} title="Bullet">
+                            • List
+                          </button>
+                          <span className="toolbar-divider" />
+                          <button
+                            type="button"
+                            className="toolbar-btn"
+                            disabled={uploading}
+                            onClick={() => fileInputRef.current?.click()}
+                            style={{ color: "#0284c7" }}
+                            title="Attach collateral"
+                          >
+                            <UiIcon name="paperclip" size={13} /> {uploading ? "Uploading..." : "Attach"}
+                          </button>
+                          <input
+                            type="file"
+                            ref={fileInputRef}
+                            style={{ display: "none" }}
+                            accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                            onChange={handleReplyFileUpload}
+                          />
+                        </div>
+
+                        <textarea
+                          ref={replyTextareaRef}
+                          value={replyBody}
+                          onChange={e => setReplyBody(e.target.value)}
+                          rows={4}
+                          placeholder="Write your reply..."
+                          style={{ fontSize: "12px", lineHeight: "1.6", width: "100%", resize: "vertical" }}
+                        />
+
+                        {replyAttachments.length > 0 && (
+                          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
+                            {replyAttachments.map(att => (
+                              <span key={att.id} className="conv-attachment-chip">
+                                <UiIcon name="file" size={12} />
+                                <span>{att.filename}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyAttachments(prev => prev.filter(x => x.id !== att.id))}
+                                  style={{ border: "none", background: "none", cursor: "pointer", marginLeft: "4px", color: "#dc2626" }}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div style={{ display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn-send"
+                            disabled={sendingReply || !replySubject.trim() || !replyBody.trim()}
+                            onClick={handleSendReply}
+                            style={{ padding: "6px 12px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                          >
+                            <UiIcon name="send" size={13} /> {sendingReply ? "Sending..." : "Send Reply"}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={generatingDraft}
+                            onClick={handleGenerateAIDraft}
+                            style={{ padding: "6px 12px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px", color: "#4338ca", fontWeight: 600 }}
+                          >
+                            <UiIcon name="spark" size={13} /> {generatingDraft ? "Generating..." : "AI Draft"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="conv-side-card" style={{ margin: 0 }}>
+                        <span className="side-card-title">FOLLOW-UP STATUS</span>
+                        <div style={{ marginTop: "8px" }}>
+                          <label style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
+                            Status
+                            <select
+                              value={activeConversation.follow_up_status}
+                              onChange={e => handleUpdateFollowupStatus(e.target.value)}
+                              disabled={savingStatus}
+                              style={{ marginTop: "4px", width: "100%", fontSize: "12px" }}
+                            >
+                              <option value="FOLLOW_UP_REQUIRED">Follow-up Required</option>
+                              <option value="FOLLOW_UP_SCHEDULED">Follow-up Scheduled</option>
+                              <option value="FOLLOW_UP_DUE">Follow-up Due</option>
+                              <option value="FOLLOW_UP_COMPLETED">Follow-up Completed</option>
+                              <option value="WAITING_FOR_RESPONSE">Waiting for Response</option>
+                              <option value="CLOSED">Closed</option>
+                              <option value="DRAFT">Draft</option>
+                            </select>
+                          </label>
+                        </div>
+
+                        <div style={{ marginTop: "10px" }}>
+                          <label style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
+                            Note / Task
+                            <input
+                              value={followupNote}
+                              onChange={e => setFollowupNote(e.target.value)}
+                              placeholder="e.g. Follow up Friday"
+                              style={{ marginTop: "4px", width: "100%", fontSize: "12px" }}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={savingStatus || !followupNote.trim()}
+                            onClick={() => handleUpdateFollowupStatus(activeConversation.follow_up_status)}
+                            style={{ marginTop: "6px", width: "100%", fontSize: "12px", padding: "6px" }}
+                          >
+                            {savingStatus ? "Saving..." : "Save Note"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
 
-        {/* Single panel: selected conversation + quick actions */}
-        {activeConversation && (
-          <div className="conv-single-detail">
-            {/* Prospect card */}
-            <div className="conv-side-card">
-              <span className="side-card-title">PROSPECT</span>
-              <h4 style={{ margin: "6px 0 2px", fontSize: "16px" }}>{activeConversation.company_name}</h4>
-              <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>
-                {activeConversation.contact_name}
-                {activeConversation.contact_title && ` · ${activeConversation.contact_title}`}
-              </p>
-              <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#0284c7" }}>{activeConversation.recipient_email}</p>
-              <div style={{ marginTop: "10px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                <span className="conv-pill-static">Stage: {activeConversation.lifecycle_stage}</span>
-                <span className="conv-pill-static">Messages: {activeConversation.message_count}</span>
-                <span className="conv-pill-static">Replies: {activeConversation.reply_count}</span>
-              </div>
+        {!loading && conversations.length > 0 && (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, padding: "12px 16px", borderTop: "1px solid #e2e8f0", background: "#f8fafc" }}>
+            <span style={{ fontSize: "12px", color: "#64748b" }}>
+              Showing <strong>{(currentPage - 1) * PAGE_SIZE + 1}</strong>–<strong>{Math.min(currentPage * PAGE_SIZE, conversations.length)}</strong> of <strong>{conversations.length}</strong> conversations
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <button
+                type="button"
+                className="secondary"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                style={{ padding: "4px 10px", fontSize: "12px" }}
+              >
+                ← Prev
+              </button>
+              <span style={{ fontSize: "12px", fontWeight: 600, color: "#334155", padding: "0 6px" }}>
+                Page {currentPage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                style={{ padding: "4px 10px", fontSize: "12px" }}
+              >
+                Next →
+              </button>
             </div>
-
-            {/* Classification & sentiment */}
-            <div className="conv-side-card">
-              <span className="side-card-title">CLASSIFICATION</span>
-              <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "6px" }}>
-                <span className={`conv-pill ${activeConversation.classification.toLowerCase()}`}>
-                  {activeConversation.classification.replace(/_/g, " ")}
-                </span>
-                <span className="conv-pill-static">Sentiment: {activeConversation.sentiment}</span>
-                <span className={`conv-pill-interest ${activeConversation.interest_level.toLowerCase()}`}>
-                  {activeConversation.interest_level} Interest
-                </span>
-              </div>
-            </div>
-
-            {/* Quick reply */}
-            <div className="conv-side-card">
-              <span className="side-card-title">QUICK REPLY</span>
-              {replyError && <div className="callout error" style={{ margin: "6px 0", fontSize: "12px" }}>{replyError}</div>}
-              {replyNotice && <div className="callout success" style={{ margin: "6px 0", fontSize: "12px" }}>{replyNotice}</div>}
-
-              <input
-                value={replySubject}
-                onChange={e => setReplySubject(e.target.value)}
-                placeholder="Subject line..."
-                style={{ marginBottom: "8px", fontSize: "12px", width: "100%" }}
-              />
-
-              <div className="composer-toolbar" style={{ marginBottom: "8px" }}>
-                <button type="button" className="toolbar-btn" onClick={() => applyReplyFormatting("**", "**")} title="Bold">
-                  <strong>B</strong>
-                </button>
-                <button type="button" className="toolbar-btn" onClick={() => applyReplyFormatting("*", "*")} title="Italic">
-                  <em>I</em>
-                </button>
-                <button type="button" className="toolbar-btn" onClick={() => applyReplyFormatting("\n• ", "")} title="Bullet">
-                  • List
-                </button>
-                <span className="toolbar-divider" />
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{ color: "#0284c7" }}
-                  title="Attach collateral"
-                >
-                  <UiIcon name="paperclip" size={13} /> {uploading ? "Uploading..." : "Attach"}
-                </button>
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  style={{ display: "none" }}
-                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
-                  onChange={handleReplyFileUpload}
-                />
-              </div>
-
-              <textarea
-                ref={replyTextareaRef}
-                value={replyBody}
-                onChange={e => setReplyBody(e.target.value)}
-                rows={5}
-                placeholder="Write your reply..."
-                style={{ fontSize: "12px", lineHeight: "1.6", width: "100%", resize: "vertical" }}
-              />
-
-              {replyAttachments.length > 0 && (
-                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" }}>
-                  {replyAttachments.map(att => (
-                    <span key={att.id} className="conv-attachment-chip">
-                      <UiIcon name="file" size={12} />
-                      <span>{att.filename}</span>
-                      <button
-                        type="button"
-                        onClick={() => setReplyAttachments(prev => prev.filter(x => x.id !== att.id))}
-                        style={{ border: "none", background: "none", cursor: "pointer", marginLeft: "4px", color: "#dc2626" }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  className="btn-send"
-                  disabled={sendingReply || !replySubject.trim() || !replyBody.trim()}
-                  onClick={handleSendReply}
-                  style={{ padding: "6px 12px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                >
-                  <UiIcon name="send" size={13} /> {sendingReply ? "Sending..." : "Send Reply"}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={generatingDraft}
-                  onClick={handleGenerateAIDraft}
-                  style={{ padding: "6px 12px", fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "6px", color: "#4338ca", fontWeight: 600 }}
-                >
-                  <UiIcon name="spark" size={13} /> {generatingDraft ? "Generating..." : "AI Draft"}
-                </button>
-              </div>
-            </div>
-
-            {/* Follow-up status & note */}
-            <div className="conv-side-card">
-              <span className="side-card-title">FOLLOW-UP STATUS</span>
-              <div style={{ marginTop: "8px" }}>
-                <label style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
-                  Status
-                  <select
-                    value={activeConversation.follow_up_status}
-                    onChange={e => handleUpdateFollowupStatus(e.target.value)}
-                    disabled={savingStatus}
-                    style={{ marginTop: "4px", width: "100%", fontSize: "12px" }}
-                  >
-                    <option value="FOLLOW_UP_REQUIRED">Follow-up Required</option>
-                    <option value="FOLLOW_UP_SCHEDULED">Follow-up Scheduled</option>
-                    <option value="FOLLOW_UP_DUE">Follow-up Due</option>
-                    <option value="FOLLOW_UP_COMPLETED">Follow-up Completed</option>
-                    <option value="WAITING_FOR_RESPONSE">Waiting for Response</option>
-                    <option value="CLOSED">Closed</option>
-                    <option value="DRAFT">Draft</option>
-                  </select>
-                </label>
-              </div>
-
-              <div style={{ marginTop: "10px" }}>
-                <label style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
-                  Note / Task
-                  <input
-                    value={followupNote}
-                    onChange={e => setFollowupNote(e.target.value)}
-                    placeholder="e.g. Discussed pricing; follow up Friday"
-                    style={{ marginTop: "4px", width: "100%", fontSize: "12px" }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={savingStatus || !followupNote.trim()}
-                  onClick={() => handleUpdateFollowupStatus(activeConversation.follow_up_status)}
-                  style={{ marginTop: "6px", width: "100%", fontSize: "12px", padding: "6px" }}
-                >
-                  {savingStatus ? "Saving..." : "Save Note"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* When no conversation selected */}
-        {!activeConversation && (
-          <div style={{ padding: "40px 16px", color: "#64748b", textAlign: "center" }}>
-            Select a conversation to reply, review classification, and manage follow-up.
           </div>
         )}
       </div>

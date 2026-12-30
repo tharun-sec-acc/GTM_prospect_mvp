@@ -297,7 +297,7 @@ function CompanyWorkspace() {
               }}
               onClick={() => setShowBulkModal(true)}
             >
-              <UiIcon name="mail" size={15} /> ✉️ Email All Leads / Bulk Outreach
+              <UiIcon name="mail" size={15} /> Email All Leads / Bulk Outreach
             </button>
           </div>
         </div>
@@ -313,8 +313,8 @@ function CompanyWorkspace() {
         {leads.length > 0 && <p className="result-count">{visibleLeads.length} of {leads.length} loaded companies</p>}
         {leads.length === 0 ? <p>{loaded ? "Imported companies will appear here. Upload a workbook above to get started." : "Loading imported companies..."}</p> :
           <div className="table-wrap"><table><thead><tr><th>Company</th><th>Email</th><th>Revenue</th><th>Contact</th><th /></tr></thead>
-            <tbody>{visibleLeads.map(item => <tr key={item.id}><td><a className="company-name-link" href={`/leads/${encodeURIComponent(item.id)}`}><span className="company-avatar small">{item.company_name.slice(0, 2).toUpperCase()}</span><span>{item.company_name}<small>{item.domain || "Domain not confirmed"}</small></span></a></td><td>{item.email || "Not recorded"}</td>
-              <td>{item.revenue || "—"}</td><td>{item.phone || "—"}</td>
+            <tbody>{visibleLeads.map(item => <tr key={item.id}><td><a className="company-name-link" href={`/leads/${encodeURIComponent(item.id)}`}><span className="company-avatar small">{item.company_name.slice(0, 2).toUpperCase()}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.company_name}<small>{item.domain || "Domain not confirmed"}</small></span></a></td><td style={{ maxWidth: 180, overflowWrap: "anywhere" }}>{item.email || "Not recorded"}</td>
+              <td style={{ whiteSpace: "nowrap" }}>{item.revenue || "—"}</td><td style={{ whiteSpace: "nowrap" }}>{item.phone || "—"}</td>
               <td><div className="company-row-actions"><a className="button-link secondary" href="#company-workbench" onClick={() => selectLead(item, "research")}><UiIcon name="spark" size={14} /> Research</a>
                 <button className="secondary" disabled={busy} onClick={() => {
                   selectLead(item); workbenchElement.current?.scrollIntoView({ block: "start" });

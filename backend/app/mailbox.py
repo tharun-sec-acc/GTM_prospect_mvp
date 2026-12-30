@@ -6,11 +6,12 @@ from datetime import timedelta
 from email import policy
 from email.utils import parseaddr
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import EmailMessage, EmailReply, Enrollment, MailboxState, Suppression, now
+from app.reply_actions import halt_automated_followups_for_enrollment
 
 LOCK_ID = 776281946
 
@@ -63,18 +64,18 @@ def process_incoming(session: Session, raw: bytes, mailbox_uid: str):
     matching = []
     if not enrollment and sender and not is_dsn:
         matching = session.scalars(select(Enrollment).where(
-            Enrollment.recipient == sender,
+            func.lower(Enrollment.recipient) == sender.lower(),
             Enrollment.id.in_(select(EmailMessage.enrollment_id).where(EmailMessage.status == "sent")),
         )).all()
         for item in matching:
-            item.reply_blocked = True
+            halt_automated_followups_for_enrollment(session, item)
         if len(matching) == 1:
             enrollment = matching[0]
     if enrollment:
-        enrollment.reply_blocked = True
+        halt_automated_followups_for_enrollment(session, enrollment)
     if sender and not is_dsn:
-        for item in session.scalars(select(Enrollment).where(Enrollment.recipient == sender)).all():
-            item.reply_blocked = True
+        for item in session.scalars(select(Enrollment).where(func.lower(Enrollment.recipient) == sender.lower())).all():
+            halt_automated_followups_for_enrollment(session, item)
     if not enrollment and not matching:
         return
     classification = None

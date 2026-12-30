@@ -15,6 +15,7 @@ from app.database import SessionLocal
 from app.mailbox import lock_mail_workflow, poll_mailbox
 from app.models import (Campaign, EmailAttachment, EmailEvent, EmailMessage, EmailReply, Enrollment,
                         MailboxState, Suppression, TrackingLink, now)
+from app.reply_actions import halt_automated_followups_for_enrollment, has_prospect_reply
 
 logger = logging.getLogger(__name__)
 
@@ -270,6 +271,10 @@ def send_claimed(message_id: str):
         if not message.approved_at:
             message.status, message.last_error = "draft", "This email requires approval."
             return
+        if not message.manual_reply and has_prospect_reply(session, enrollment):
+            halt_automated_followups_for_enrollment(session, enrollment)
+            message.status, message.due_at, message.last_error = "cancelled", None, "Stopped automatically: prospect replied."
+            return
         if campaign.status != "active" or enrollment.status != "active" or (enrollment.reply_blocked and not message.manual_reply):
             message.status, message.last_error = "approved", "Campaign or recipient is paused."
             return
@@ -298,8 +303,12 @@ def send_claimed(message_id: str):
             message.status, message.last_error = "approved", "Inbox sync is incomplete."
             return
         session.flush()
-        if (enrollment.reply_blocked and not message.manual_reply) or session.get(Suppression, enrollment.recipient):
-            message.status, message.last_error = "approved", "Reply or suppression detected."
+        if not message.manual_reply and has_prospect_reply(session, enrollment):
+            halt_automated_followups_for_enrollment(session, enrollment)
+            message.status, message.due_at, message.last_error = "cancelled", None, "Stopped automatically: prospect replied."
+            return
+        if session.get(Suppression, enrollment.recipient):
+            message.status, message.last_error = "approved", "Recipient is suppressed."
             return
         unresolved = session.scalar(select(EmailReply.id).where(
             EmailReply.enrollment_id.is_(None), EmailReply.classification == "bounce_review"))

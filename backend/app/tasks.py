@@ -7,12 +7,11 @@ from app.config import settings
 from app.database import SessionLocal
 from app.imports import process_batch
 from app.models import Batch
-from app.models import EmailMessage, MailboxState, now
+from app.models import EmailMessage, EmailReply, Enrollment, MailboxState, now
 from app.mailbox import lock_mail_workflow, poll_mailbox
 from app.mailer import claim, send_claimed
 from app import bedrock
-from app.models import EmailReply
-from app.reply_actions import apply_classification
+from app.reply_actions import apply_classification, halt_automated_followups_for_enrollment, has_prospect_reply
 
 logger = logging.getLogger(__name__)
 celery_app = Celery("prospecting", broker=settings.redis_url)
@@ -79,10 +78,17 @@ def poll_inbox():
 def dispatch_due_mail():
     if not settings.mail_send_enabled:
         return
-    with SessionLocal() as session:
-        ids = session.scalars(select(EmailMessage.id).where(
+    with SessionLocal.begin() as session:
+        due_msgs = session.scalars(select(EmailMessage).where(
             EmailMessage.status == "approved", EmailMessage.due_at <= now()
         ).limit(100)).all()
+        ids = []
+        for msg in due_msgs:
+            enrollment = session.get(Enrollment, msg.enrollment_id)
+            if enrollment and not msg.manual_reply and has_prospect_reply(session, enrollment):
+                halt_automated_followups_for_enrollment(session, enrollment)
+                continue
+            ids.append(msg.id)
     for message_id in ids:
         send_due_mail.delay(message_id)
 

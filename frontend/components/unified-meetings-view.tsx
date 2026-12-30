@@ -587,7 +587,7 @@ export default function UnifiedMeetingsView({
       <div className="page-heading" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 16 }}>
         <div>
           <p className="eyebrow">UNIFIED MEETINGS</p>
-          <h1 style={{ margin: "4px 0" }}>{title}</h1>
+          <h2 style={{ margin: "4px 0" }}>{title}</h2>
           <p style={{ margin: 0, color: "var(--muted)", maxWidth: 700 }}>{description}</p>
         </div>
         <div style={{ display: "flex", gap: 12 }}>

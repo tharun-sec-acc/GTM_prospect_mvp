@@ -1,7 +1,57 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Contact, EmailReply, Enrollment, Lead, SalesTask, Suppression
+from app.models import Contact, EmailMessage, EmailReply, Enrollment, Lead, SalesTask, Suppression
+
+
+def has_prospect_reply(session: Session, enrollment: Enrollment) -> bool:
+    """Return True if any non-bounce inbound reply exists for this enrollment or its recipient."""
+    if enrollment.reply_blocked:
+        return True
+    direct = session.scalar(
+        select(EmailReply.id).where(
+            EmailReply.enrollment_id == enrollment.id,
+            EmailReply.classification.notin_(("hard_bounce", "bounce_review", "delivery_failure")),
+        )
+    )
+    if direct:
+        return True
+    if enrollment.recipient:
+        recipient_norm = enrollment.recipient.strip().lower()
+        by_sender = session.scalar(
+            select(EmailReply.id).where(
+                func.lower(EmailReply.sender) == recipient_norm,
+                EmailReply.classification.notin_(("hard_bounce", "bounce_review", "delivery_failure")),
+            )
+        )
+        if by_sender:
+            return True
+    return False
+
+
+def halt_automated_followups_for_enrollment(
+    session: Session,
+    enrollment: Enrollment,
+    reason: str = "Stopped automatically: prospect replied.",
+) -> int:
+    """Mark enrollment reply_blocked and cancel all pending automated follow-up messages."""
+    enrollment.reply_blocked = True
+    pending = session.scalars(
+        select(EmailMessage).where(
+            EmailMessage.enrollment_id == enrollment.id,
+            EmailMessage.manual_reply.is_(False),
+            EmailMessage.step_number > 0,
+            EmailMessage.status.in_(("draft", "approved", "queued")),
+        )
+    ).all()
+    count = 0
+    for msg in pending:
+        msg.status = "cancelled"
+        msg.due_at = None
+        msg.approved_at = None
+        msg.last_error = reason
+        count += 1
+    return count
 
 
 def _set_lead_stage(lead: Lead | None, stage: str):
@@ -22,6 +72,13 @@ def apply_classification(session: Session, reply: EmailReply, classification: st
     enrollment = session.get(Enrollment, reply.enrollment_id) if reply.enrollment_id else None
     if not enrollment:
         return
+
+    # Always halt pending automated follow-ups when any prospect reply arrives
+    halt_automated_followups_for_enrollment(
+        session,
+        enrollment,
+        reason=f"Stopped automatically: inbound reply received ({cls_clean}).",
+    )
 
     # Find associated lead if available
     lead = None

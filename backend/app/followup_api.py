@@ -21,7 +21,7 @@ from app.mailbox import lock_mail_workflow
 from app.mailer import message_content, public_base
 from app.models import (Campaign, Contact, EmailAttachment, EmailEvent, EmailMessage, EmailReply, Enrollment, Lead,
                         MailboxState, Product, ProductLead, SalesTask, Suppression, TrackingLink, now)
-from app.reply_actions import apply_classification
+from app.reply_actions import apply_classification, halt_automated_followups_for_enrollment, has_prospect_reply
 from app.company_intelligence.models import (
     CompanyResearchProfile,
     ResearchCitation,
@@ -1387,12 +1387,17 @@ def send_message_now(message_id: str, data: SendNowInput | None = None, session:
     enrollment = get_or_404(session, Enrollment, message.enrollment_id)
     campaign = get_or_404(session, Campaign, enrollment.campaign_id)
 
+    if not message.manual_reply and has_prospect_reply(session, enrollment):
+        halt_automated_followups_for_enrollment(session, enrollment)
+        session.commit()
+        raise HTTPException(409, "Automated follow-ups are stopped because the prospect has already replied.")
+
     if simulate or not settings.mail_send_enabled:
         message.status = "sent"
         message.sent_at = now()
         message.last_error = None
         session.add(EmailEvent(email_id=message.id, event_type="smtp_accepted"))
-        if not message.manual_reply and message.step_number < len(campaign.delays):
+        if not message.manual_reply and message.step_number < len(campaign.delays) and not has_prospect_reply(session, enrollment):
             next_msg = session.scalar(select(EmailMessage).where(
                 EmailMessage.enrollment_id == enrollment.id,
                 EmailMessage.step_number == message.step_number + 1,
@@ -1423,7 +1428,7 @@ def send_message_now(message_id: str, data: SendNowInput | None = None, session:
     message.sent_at = now()
     message.last_error = None
     session.add(EmailEvent(email_id=message.id, event_type="smtp_accepted"))
-    if not message.manual_reply and message.step_number < len(campaign.delays):
+    if not message.manual_reply and message.step_number < len(campaign.delays) and not has_prospect_reply(session, enrollment):
         next_msg = session.scalar(select(EmailMessage).where(
             EmailMessage.enrollment_id == enrollment.id,
             EmailMessage.step_number == message.step_number + 1,
@@ -1979,7 +1984,7 @@ def inbound_email_webhook(
     """Real-time webhook endpoint for inbound emails (SendGrid, Postmark, Mailgun, or custom forwarders)."""
     from email.utils import parseaddr
     from app import bedrock
-    from app.reply_actions import apply_classification
+    from app.reply_actions import apply_classification, halt_automated_followups_for_enrollment, has_prospect_reply
 
     sender = (payload.sender or "").strip().lower()
     if "<" in sender:

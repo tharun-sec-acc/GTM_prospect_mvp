@@ -418,7 +418,7 @@ export default function BookingManagement() {
         <div>
           {!isEditing ? (
             <div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, marginBottom: 24 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16, marginBottom: 24 }}>
                 <div style={{ background: "#f8fafc", padding: 16, borderRadius: 10, border: "1px solid #e2e8f0" }}>
                   <span style={{ fontSize: 12, color: "var(--muted)", display: "block" }}>Meeting Title</span>
                   <strong>{selectedProfile.meeting_title}</strong>

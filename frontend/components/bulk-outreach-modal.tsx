@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import UiIcon from "./ui-icon";
 
 const API = "http://localhost:8000";
@@ -77,6 +77,57 @@ We help commercial fleets and manufacturers reduce turnaround delays and transpo
 Could we connect for a brief 10-minute introductory call this week?`,
   },
 ];
+
+const RecipientRow = memo(function RecipientRow({
+  r,
+  isChecked,
+  onToggle,
+}: {
+  r: Recipient;
+  isChecked: boolean;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <label
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: "10px",
+        padding: "8px 10px",
+        marginBottom: "6px",
+        background: isChecked ? "#f0fdf4" : "#ffffff",
+        border: `1px solid ${isChecked ? "#86efac" : "#e2e8f0"}`,
+        borderRadius: "6px",
+        cursor: r.suppressed ? "not-allowed" : "pointer",
+        opacity: r.suppressed ? 0.5 : 1,
+      }}
+    >
+      <input
+        type="checkbox"
+        checked={isChecked}
+        disabled={r.suppressed}
+        onChange={() => onToggle(r.id)}
+        style={{ marginTop: "3px", width: "auto" }}
+      />
+      <div style={{ flex: 1, minWidth: 0, fontSize: "13px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px" }}>
+          <strong style={{ color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {r.company_name}
+          </strong>
+          <span style={{ fontSize: "10px", color: r.source === "Saved Contact" ? "#0284c7" : "#64748b", whiteSpace: "nowrap" }}>
+            {r.source}
+          </span>
+        </div>
+        <div style={{ color: "#334155", fontSize: "12px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {r.recipient_name} {r.title ? `· ${r.title}` : ""}
+        </div>
+        <div style={{ color: "#0284c7", fontSize: "12px", fontWeight: 500, wordBreak: "break-all" }}>
+          {r.email}
+        </div>
+      </div>
+    </label>
+  );
+});
 
 export default function BulkOutreachModal({
   productId,
@@ -169,8 +220,6 @@ export default function BulkOutreachModal({
       .finally(() => setLoading(false));
   }, [isOpen, productId, initialSelectedIds]);
 
-  if (!isOpen) return null;
-
   const handleTemplateChange = (tplId: string) => {
     setSelectedTemplateId(tplId);
     const found = DEFAULT_TEMPLATES.find(t => t.id === tplId);
@@ -217,34 +266,47 @@ export default function BulkOutreachModal({
     setAttachments(prev => prev.filter(a => a.id !== id));
   };
 
-  const filteredRecipients = recipients.filter(r => {
-    if (sourceFilter === "contact" && r.source !== "Saved Contact") return false;
-    if (sourceFilter === "lead" && r.source !== "Company Lead") return false;
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      r.company_name.toLowerCase().includes(q) ||
-      r.recipient_name.toLowerCase().includes(q) ||
-      r.email.toLowerCase().includes(q) ||
-      (r.title && r.title.toLowerCase().includes(q))
-    );
-  });
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
-  const toggleSelect = (id: string) => {
+  const contactCount = useMemo(
+    () => recipients.filter(r => r.source === "Saved Contact").length,
+    [recipients]
+  );
+  const leadCount = useMemo(
+    () => recipients.filter(r => r.source === "Company Lead").length,
+    [recipients]
+  );
+
+  const filteredRecipients = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return recipients.filter(r => {
+      if (sourceFilter === "contact" && r.source !== "Saved Contact") return false;
+      if (sourceFilter === "lead" && r.source !== "Company Lead") return false;
+      if (!q) return true;
+      return (
+        r.company_name.toLowerCase().includes(q) ||
+        r.recipient_name.toLowerCase().includes(q) ||
+        r.email.toLowerCase().includes(q) ||
+        (r.title && r.title.toLowerCase().includes(q))
+      );
+    });
+  }, [recipients, sourceFilter, search]);
+
+  const toggleSelect = useCallback((id: string) => {
     setSelectedIds(prev =>
       prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
     );
-  };
+  }, []);
 
-  const selectAllFiltered = () => {
+  const selectAllFiltered = useCallback(() => {
     const idsToAdd = filteredRecipients.filter(r => !r.suppressed).map(r => r.id);
     setSelectedIds(prev => Array.from(new Set([...prev, ...idsToAdd])));
-  };
+  }, [filteredRecipients]);
 
-  const deselectAllFiltered = () => {
+  const deselectAllFiltered = useCallback(() => {
     const idsToRemove = new Set(filteredRecipients.map(r => r.id));
     setSelectedIds(prev => prev.filter(id => !idsToRemove.has(id)));
-  };
+  }, [filteredRecipients]);
 
   const handleSendBulk = async () => {
     const chosen = recipients.filter(r => selectedIds.includes(r.id) && !r.suppressed);
@@ -295,11 +357,16 @@ export default function BulkOutreachModal({
     }
   };
 
-  const firstSelected = recipients.find(r => selectedIds.includes(r.id));
+  const firstSelected = useMemo(
+    () => recipients.find(r => selectedSet.has(r.id)),
+    [recipients, selectedSet]
+  );
   const previewCompany = firstSelected?.company_name || "VRL Logistics";
   const previewName = firstSelected?.recipient_name ? firstSelected.recipient_name.split(" ")[0] : "Vijay";
   const previewSubject = subject.replace(/\{\{company\}\}/gi, previewCompany).replace(/\{\{company_name\}\}/gi, previewCompany).replace(/\{\{First Name\}\}/gi, previewName).replace(/\{\{contact_first_name\}\}/gi, previewName);
   const previewBody = body.replace(/\{\{company\}\}/gi, previewCompany).replace(/\{\{company_name\}\}/gi, previewCompany).replace(/\{\{First Name\}\}/gi, previewName).replace(/\{\{contact_first_name\}\}/gi, previewName);
+
+  if (!isOpen) return null;
 
   return (
     <div className="modal-backdrop" style={{
@@ -308,8 +375,7 @@ export default function BulkOutreachModal({
       left: 0,
       right: 0,
       bottom: 0,
-      backgroundColor: "rgba(15, 23, 42, 0.65)",
-      backdropFilter: "blur(4px)",
+      backgroundColor: "rgba(15, 23, 42, 0.6)",
       zIndex: 9999,
       display: "flex",
       alignItems: "center",
@@ -416,7 +482,7 @@ export default function BulkOutreachModal({
                   style={{ cursor: "pointer", border: "1px solid #cbd5e1" }}
                   onClick={() => setSourceFilter("contact")}
                 >
-                  Contacts ({recipients.filter(r => r.source === "Saved Contact").length})
+                  Contacts ({contactCount})
                 </button>
                 <button
                   type="button"
@@ -424,7 +490,7 @@ export default function BulkOutreachModal({
                   style={{ cursor: "pointer", border: "1px solid #cbd5e1" }}
                   onClick={() => setSourceFilter("lead")}
                 >
-                  Lead Emails ({recipients.filter(r => r.source === "Company Lead").length})
+                  Lead Emails ({leadCount})
                 </button>
               </div>
 
@@ -450,50 +516,14 @@ export default function BulkOutreachModal({
               ) : filteredRecipients.length === 0 ? (
                 <p style={{ textAlign: "center", color: "#64748b", padding: "20px" }}>No matching prospect emails found.</p>
               ) : (
-                filteredRecipients.map(r => {
-                  const isChecked = selectedIds.includes(r.id);
-                  return (
-                    <label
-                      key={r.id}
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "10px",
-                        padding: "8px 10px",
-                        marginBottom: "6px",
-                        background: isChecked ? "#f0fdf4" : "#ffffff",
-                        border: `1px solid ${isChecked ? "#86efac" : "#e2e8f0"}`,
-                        borderRadius: "6px",
-                        cursor: r.suppressed ? "not-allowed" : "pointer",
-                        opacity: r.suppressed ? 0.5 : 1,
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        disabled={r.suppressed}
-                        onChange={() => toggleSelect(r.id)}
-                        style={{ marginTop: "3px", width: "auto" }}
-                      />
-                      <div style={{ flex: 1, minWidth: 0, fontSize: "13px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px" }}>
-                          <strong style={{ color: "#0f172a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {r.company_name}
-                          </strong>
-                          <span style={{ fontSize: "10px", color: r.source === "Saved Contact" ? "#0284c7" : "#64748b" }}>
-                            {r.source}
-                          </span>
-                        </div>
-                        <div style={{ color: "#334155", fontSize: "12px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {r.recipient_name} {r.title ? `· ${r.title}` : ""}
-                        </div>
-                        <div style={{ color: "#0284c7", fontSize: "12px", fontWeight: 500, wordBreak: "break-all" }}>
-                          {r.email}
-                        </div>
-                      </div>
-                    </label>
-                  );
-                })
+                filteredRecipients.map(r => (
+                  <RecipientRow
+                    key={r.id}
+                    r={r}
+                    isChecked={selectedSet.has(r.id)}
+                    onToggle={toggleSelect}
+                  />
+                ))
               )}
             </div>
           </div>

@@ -85,7 +85,9 @@ small { font-size: 13px; color: #64748b; line-height: 1.5; }
 .status-pill.ai { color: #5b21b6; background: #f5f3ff; border: 1px solid #ddd6fe; }
 
 /* Stats & Metrics */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 24px 0; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin: 24px 0; }
+.stats.overview-stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { .stats.overview-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stats > div, .stats > a, section {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   padding: 24px; box-shadow: var(--shadow-sm);
@@ -120,6 +122,21 @@ select, input:not([type="checkbox"]):not([type="radio"]), textarea {
   display: block; width: 100%; margin-top: 6px; padding: 10px 14px; border: 1px solid #cbd5e1;
   border-radius: var(--radius-md); background: #ffffff; color: #1e293b; font-size: 14px; min-width: 0;
   transition: border-color .15s, box-shadow .15s;
+}
+select {
+  display: inline-block;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 15px;
+  cursor: pointer;
+}
+select::picker-icon {
+  display: none;
 }
 select:focus, input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus {
   border-color: var(--red); box-shadow: 0 0 0 3px rgba(210, 15, 50, 0.15); outline: none;
@@ -156,7 +173,7 @@ legend { padding: 0 8px; color: #334155; font-size: 13px; font-weight: 600; }
 /* Tables */
 .table-wrap { overflow-x: auto; margin: 12px 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
-th, td { padding: 14px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th, td { padding: 12px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: #64748b; background: #f8fafc; font-weight: 600; }
 td { color: #334155; line-height: 1.6; }
 tbody tr:hover { background: #f8fafc; }
@@ -331,11 +348,15 @@ footer { color: #94a3b8; font-size: 13px; margin-top: 28px; }
   font-size: 13px;
   font-weight: 600;
   color: #475569;
+  white-space: nowrap;
 }
 .topbar-view-title {
   color: #0f172a;
   font-weight: 700;
   font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .breadcrumb-divider { color: #cbd5e1; }
 .local-dot-pulse {
@@ -922,19 +943,22 @@ progress::-moz-progress-bar { background: #d20f32; border-radius: 9999px; }
 /* 3-Panel Layout Grid */
 .conv-three-panel-layout {
   display: grid;
-  grid-template-columns: 340px 1fr 320px;
+  grid-template-columns: 300px minmax(0, 1fr) 290px;
   gap: 16px;
-  min-height: 740px;
+  min-height: 680px;
   align-items: stretch;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1440px) {
   .conv-three-panel-layout {
-    grid-template-columns: 300px 1fr 280px;
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+  .conv-three-panel-layout > .conv-right-crm {
+    grid-column: 1 / -1;
   }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 900px) {
   .conv-three-panel-layout {
     grid-template-columns: 1fr;
   }
@@ -1459,8 +1483,8 @@ progress::-moz-progress-bar { background: #d20f32; border-radius: 9999px; }
 
 .main-view-tabs {
   display: flex;
-  gap: 10px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   border-bottom: 2px solid var(--border);
   padding-bottom: 2px;
   margin: 18px 0 24px;
@@ -1468,9 +1492,9 @@ progress::-moz-progress-bar { background: #d20f32; border-radius: 9999px; }
 .main-view-tab {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 18px;
-  font-size: 14px;
+  gap: 6px;
+  padding: 9px 13px;
+  font-size: 13px;
   font-weight: 600;
   color: #64748b;
   background: transparent;

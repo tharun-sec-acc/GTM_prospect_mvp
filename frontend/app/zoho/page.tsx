@@ -182,7 +182,7 @@ export default function ZohoCrmPage() {
   });
 
   return (
-    <div style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px" }}>
+    <main style={{ maxWidth: 1200, margin: "0 auto", padding: "24px 20px" }}>
         {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24, flexWrap: "wrap", gap: 16 }}>
           <div>
@@ -500,7 +500,7 @@ export default function ZohoCrmPage() {
                 <select
                   value={selectedModuleFilter}
                   onChange={(e) => setSelectedModuleFilter(e.target.value)}
-                  style={{ fontSize: 12, padding: "4px 8px", borderRadius: 6, border: "1px solid #cbd5e1" }}
+                  style={{ fontSize: 12, padding: "4px 28px 4px 8px", borderRadius: 6, border: "1px solid #cbd5e1", width: "auto", marginTop: 0 }}
                 >
                   <option value="all">All Modules</option>
                   <option value="Accounts">Accounts</option>
@@ -530,14 +530,16 @@ export default function ZohoCrmPage() {
                   {filteredMappings.map((m) => (
                     <tr key={m.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                       <td style={{ padding: "10px 12px", fontWeight: 600 }}>{m.zoho_module}</td>
-                      <td style={{ padding: "10px 12px", color: "#64748b" }}>{m.gtm_entity}</td>
+                      <td style={{ padding: "10px 12px", color: "#64748b" }}>
+                        {m.gtm_entity || (m.zoho_module === "Accounts" ? "Company / Lead" : m.zoho_module === "Contacts" ? "Contact" : m.zoho_module === "Deals" ? "Opportunity" : m.zoho_module === "Tasks" ? "Task" : m.zoho_module === "Events" ? "Meeting" : m.zoho_module)}
+                      </td>
                       <td style={{ padding: "10px 12px", fontFamily: "monospace", fontSize: 12 }}>{m.gtm_field}</td>
                       <td style={{ padding: "10px 12px", fontFamily: "monospace", fontSize: 12, color: "#0284c7" }}>{m.zoho_field}</td>
                       <td style={{ padding: "10px 12px" }}>
                         <select
                           value={m.sync_direction}
                           onChange={(e) => handleChangeDirection(m.id, e.target.value)}
-                          style={{ fontSize: 12, padding: "2px 6px", borderRadius: 4, border: "1px solid #cbd5e1" }}
+                          style={{ fontSize: 12, padding: "4px 28px 4px 8px", borderRadius: 4, border: "1px solid #cbd5e1", marginTop: 0 }}
                         >
                           <option value="bidirectional">Bidirectional (⇄)</option>
                           <option value="gtm_to_zoho">Outbound (GTM → Zoho)</option>
@@ -548,7 +550,7 @@ export default function ZohoCrmPage() {
                         <select
                           value={m.conflict_policy}
                           onChange={(e) => handleChangeConflictPolicy(m.id, e.target.value)}
-                          style={{ fontSize: 12, padding: "2px 6px", borderRadius: 4, border: "1px solid #cbd5e1" }}
+                          style={{ fontSize: 12, padding: "4px 28px 4px 8px", borderRadius: 4, border: "1px solid #cbd5e1", marginTop: 0 }}
                         >
                           <option value="crm_wins">Zoho CRM Wins</option>
                           <option value="gtm_wins">GTM Wins</option>
@@ -777,6 +779,6 @@ export default function ZohoCrmPage() {
             )}
           </div>
         )}
-      </div>
+      </main>
   );
 }

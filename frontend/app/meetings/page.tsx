@@ -70,6 +70,7 @@ export default function MeetingsPage() {
       <header style={{ marginBottom: 20 }}>
         <div>
           <p className="eyebrow">SOLWER GTM / VIDEO INTELLIGENCE</p>
+          <h1 style={{ margin: "4px 0 6px" }}>Calendar &amp; Video Intelligence</h1>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Link href="/" style={{ fontSize: 13, color: "var(--muted)" }}>
               ← Return to Dashboard

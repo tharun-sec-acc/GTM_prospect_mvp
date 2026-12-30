@@ -550,20 +550,20 @@ export default function LeadProfilePage() {
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
                 <thead>
                   <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0", textAlign: "left" }}>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600 }}>Domain</th>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600 }}>Relationship</th>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600 }}>Brand / Unit</th>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600 }}>Verification</th>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600 }}>Confidence</th>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600 }}>Research</th>
-                    <th style={{ padding: "10px 12px", color: "#475569", fontWeight: 600, textAlign: "right" }}>Actions</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600 }}>Domain</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600 }}>Relationship</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600 }}>Brand / Unit</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600 }}>Verification</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600 }}>Confidence</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600 }}>Research</th>
+                    <th style={{ padding: "8px 10px", color: "#475569", fontWeight: 600, textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {profile.domains.map(d => (
                     <tr key={d.id} style={{ borderBottom: "1px solid #f1f5f9", background: d.is_excluded ? "#f8fafc" : "#ffffff" }}>
-                      <td style={{ padding: "10px 12px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <td style={{ padding: "8px 10px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                           <a href={`https://${d.domain}`} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600, color: d.is_excluded ? "#94a3b8" : "#0284c7" }}>
                             {d.domain}
                           </a>
@@ -579,15 +579,15 @@ export default function LeadProfilePage() {
                           )}
                         </div>
                       </td>
-                      <td style={{ padding: "10px 12px" }}>
-                        <span style={{ background: "#f1f5f9", color: "#334155", padding: "2px 8px", borderRadius: "6px", fontSize: "12px", fontWeight: 500 }}>
+                      <td style={{ padding: "8px 10px" }}>
+                        <span style={{ background: "#f1f5f9", color: "#334155", padding: "2px 8px", borderRadius: "6px", fontSize: "12px", fontWeight: 500, whiteSpace: "nowrap" }}>
                           {d.relationship_type.replace(/_/g, " ")}
                         </span>
                       </td>
-                      <td style={{ padding: "10px 12px", color: "#64748b" }}>
+                      <td style={{ padding: "8px 10px", color: "#64748b" }}>
                         {d.associated_brand_or_unit || "—"}
                       </td>
-                      <td style={{ padding: "10px 12px" }}>
+                      <td style={{ padding: "8px 10px", whiteSpace: "nowrap" }}>
                         <span style={{
                           color: d.verification_status === "verified" ? "#059669" : d.verification_status === "pending_review" ? "#d97706" : "#dc2626",
                           fontWeight: 600,
@@ -596,10 +596,10 @@ export default function LeadProfilePage() {
                           {d.verification_status === "verified" ? "✓ Verified" : d.verification_status === "pending_review" ? "Pending" : "Rejected"}
                         </span>
                       </td>
-                      <td style={{ padding: "10px 12px", color: "#475569" }}>
+                      <td style={{ padding: "8px 10px", color: "#475569", whiteSpace: "nowrap" }}>
                         {Math.round(d.confidence_score * 100)}%
                       </td>
-                      <td style={{ padding: "10px 12px" }}>
+                      <td style={{ padding: "8px 10px", whiteSpace: "nowrap" }}>
                         <span style={{
                           fontSize: "11px",
                           padding: "2px 6px",
@@ -611,8 +611,8 @@ export default function LeadProfilePage() {
                           {d.research_status.toUpperCase()}
                         </span>
                       </td>
-                      <td style={{ padding: "10px 12px", textAlign: "right" }}>
-                        <div style={{ display: "inline-flex", gap: "6px" }}>
+                      <td style={{ padding: "8px 10px", textAlign: "right" }}>
+                        <div style={{ display: "inline-flex", gap: "4px", flexWrap: "wrap", justifyContent: "flex-end" }}>
                           {!d.is_primary && !d.is_excluded && (
                             <button
                               type="button"
@@ -714,7 +714,7 @@ export default function LeadProfilePage() {
                   value={newDomainInput}
                   onChange={e => setNewDomainInput(e.target.value)}
                   placeholder="e.g. navi.com or tciexpress.in"
-                  style={{ width: "100%", padding: "7px 10px", fontSize: "13px" }}
+                  style={{ width: "100%", padding: "7px 32px 7px 10px", fontSize: "13px" }}
                 />
               </div>
               <div>
@@ -724,7 +724,7 @@ export default function LeadProfilePage() {
                 <select
                   value={newDomainRel}
                   onChange={e => setNewDomainRel(e.target.value)}
-                  style={{ width: "100%", padding: "7px 10px", fontSize: "13px" }}
+                  style={{ width: "100%", padding: "7px 32px 7px 10px", fontSize: "13px" }}
                 >
                   <option value="primary_corporate">Primary Corporate</option>
                   <option value="product">Product Portal</option>
@@ -742,7 +742,7 @@ export default function LeadProfilePage() {
                   value={newDomainUnit}
                   onChange={e => setNewDomainUnit(e.target.value)}
                   placeholder="e.g. Navi Motor Insurance"
-                  style={{ width: "100%", padding: "7px 10px", fontSize: "13px" }}
+                  style={{ width: "100%", padding: "7px 32px 7px 10px", fontSize: "13px" }}
                 />
               </div>
             </div>
@@ -962,8 +962,19 @@ export default function LeadProfilePage() {
     </section>
     <section id="timeline"><h2>Activity timeline</h2>
       {profile.timeline.length ? profile.timeline.map((activity, index) => <div className="detail" key={`${activity.type}:${index}`}>
-        <strong>{activity.summary}</strong><p>{activity.type} · {date(activity.occurred_at)}</p>
-        {Object.keys(activity.details).length > 0 && <small>{JSON.stringify(activity.details)}</small>}
+        <strong>{activity.summary}</strong>
+        <p style={{ textTransform: "capitalize", fontSize: "13px", color: "#64748b", margin: "4px 0" }}>
+          {activity.type.replace(/_/g, " ")} · {date(activity.occurred_at)}
+        </p>
+        {Object.keys(activity.details).length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "6px" }}>
+            {Object.entries(activity.details).map(([k, v]) => (
+              <span key={k} style={{ fontSize: "12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "6px", padding: "2px 8px", color: "#475569" }}>
+                <strong style={{ color: "#334155" }}>{k.replace(/_/g, " ")}:</strong> {typeof v === "object" ? JSON.stringify(v) : String(v)}
+              </span>
+            ))}
+          </div>
+        )}
       </div>) : <p>No activity history is recorded.</p>}
       {profile.timeline.length >= profile.timeline_limit && <p>Showing the most recent {profile.timeline_limit} events.</p>}
     </section>

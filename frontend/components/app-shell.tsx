@@ -16,6 +16,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const current = navigation.find(item => item.href === "/dashboard" ? pathname === "/" || pathname === "/dashboard"
     : item.href === "/#companies" ? pathname.startsWith("/leads/")
     : pathname === item.href || pathname.startsWith(`${item.href}/`));
+  const viewTitle = current?.label
+    || (pathname.startsWith("/intelligence") ? "Company Intelligence"
+      : pathname.startsWith("/market-intelligence") ? "Market Intelligence"
+      : pathname.startsWith("/book") ? "Public Booking"
+      : pathname.startsWith("/products") ? "Products"
+      : "Workspace");
   return <div className={`app-shell${menuOpen ? " menu-open" : ""}`} onKeyDown={event => {
     if (event.key === "Escape") setMenuOpen(false);
   }}>
@@ -54,12 +60,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           {item.icon === "spark" && <span className="nav-tag">AI</span>}
         </Link>)}
       </nav>
-      <div className="sidebar-guide">
-        <span className="icon-tile"><UiIcon name="link" /></span>
-        <strong>Evidence before outreach.</strong>
-        <p>Research the company. Review the sources. Make every conversation relevant.</p>
-        <Link href="/dashboard" onClick={() => setMenuOpen(false)}>Open dashboard <UiIcon name="arrow" size={16} /></Link>
-      </div>
       <div className="sidebar-bottom"><span className="local-dot" /><div><strong>Local workspace</strong><small>Private pilot · No sign-in</small></div></div>
     </aside>
     <div className="app-content">
@@ -71,7 +71,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <span className="topbar-org">Solwer GTM</span>
           <span className="breadcrumb-divider">/</span>
-          <strong className="topbar-view-title">{current?.label || "Workspace"}</strong>
+          <strong className="topbar-view-title">{viewTitle}</strong>
         </div>
         <ProductSelector />
         <span className="workspace-label">
